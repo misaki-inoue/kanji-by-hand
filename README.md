@@ -10,7 +10,11 @@ A phone-first web app for practicing handwritten kanji by 漢検 (Kanji Kentei) 
 - JP/EN toggle: JP shows furigana, EN shows romaji and an English translation.
 - Progress is saved in the browser (localStorage). There's no server and no account.
 
-## Run
+## Live demo
+
+https://misaki-inoue.github.io/kanji-by-hand/ (open it on your phone). Every push to `main` redeploys it through GitHub Actions (`.github/workflows/deploy.yml`).
+
+## Run locally
 
 ```bash
 cd kanji-app
