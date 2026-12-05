@@ -1,1 +1,24 @@
 # kanji-by-hand
+
+A phone-first web app for practicing handwritten kanji by 漢検 (Kanji Kentei) level. It's a local-only mockup.
+
+- Starts at the lowest level (10級, all 80 grade-1 kanji). Higher levels are shown locked.
+- Each kanji shows a stroke-order diagram with colored, numbered strokes. The trace box then shows **one stroke at a time**: trace it and the next one appears. There's no handwriting recognition.
+- Gamified with XP, confetti, a daily streak, an adjustable daily goal and a progress bar.
+- Once the daily goal is met, the app moves to a **memorization stage** with sample sentences that use today's kanji.
+- JP/EN toggle: JP shows furigana, EN shows romaji and an English translation.
+- Progress is saved in the browser (localStorage). There's no server and no account.
+
+## Run
+
+```bash
+cd kanji-app
+npm install
+npm run dev        # copies stroke data to public/strokes, then starts Vite on all interfaces
+```
+
+Open http://localhost:5173 (use your browser's phone emulation), or open the "Network" URL that Vite prints on a phone on the same Wi-Fi.
+
+## Data
+
+Japanese stroke data comes from [`hanzi-writer-data-jp@0.0.1`](https://www.npmjs.com/package/hanzi-writer-data-jp), which is based on animCJK and Make Me A Hanzi (Arphic Public License / LGPL). It's pinned to 0.0.1 because 0.0.2 contains no character files. Sample sentences, readings and translations are hand-written in `kanji-app/src/data.js`.
