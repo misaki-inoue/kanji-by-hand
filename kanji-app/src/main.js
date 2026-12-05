@@ -68,7 +68,7 @@ function fillSet() {
 
 function ensureDay() {
   if (!state.day || state.day.date !== todayStr()) {
-    state.day = { date: todayStr(), set: [], done: [], quiz: null };
+    state.day = { date: todayStr(), set: [], done: [], tested: [], quiz: null };
   }
   fillSet();
   save();
@@ -198,7 +198,8 @@ function renderHome() {
   ).join('');
   const tiles = day.set.map((k) => tile(k, { done: day.done.includes(k) })).join('');
   const quiz = day.quiz;
-  const quizFinished = quiz && quiz.pos >= quizItems().length;
+  const quizFinished =
+    !untested().length && quiz && Array.isArray(quiz.kanji) && quiz.pos >= quizItems(quiz.kanji).length;
   app.innerHTML = `${header()}
   <main>
     <section class="card">
@@ -439,10 +440,9 @@ function floatXP(text) {
 // ---------- memory test ----------
 const kanjiOf = (sentence) => sentence.seg.filter(Array.isArray).map(([k]) => k).join('');
 
-// One question per sentence that uses today's kanji (that kanji is blanked out).
+// One question per sentence that uses one of the round's kanji (that kanji is blanked out).
 // Kanji without a sentence get a reading/meaning prompt instead, if we have one.
-function quizItems() {
-  const set = state.day.done;
+function quizItems(set = ensureQuiz().kanji) {
   const items = [];
   SENTENCES.forEach((sen, i) => {
     const chars = [...kanjiOf(sen)];
@@ -482,9 +482,23 @@ function promptHTML(item, revealed) {
     ${state.lang === 'en' ? `<div class="romaji">${sen.romaji}</div><div class="en">${sen.en}</div>` : ''}`;
 }
 
+// Practiced kanji that haven't been through a finished test round today.
+const untested = () => state.day.done.filter((k) => !(state.day.tested || []).includes(k));
+
+// A test round covers a fixed list of kanji. Raising the quota after a round is finished
+// starts a new round with only the newly practiced kanji, not the ones already tested.
 function ensureQuiz() {
   const day = state.day;
-  if (!day.quiz || !Array.isArray(day.quiz.results)) day.quiz = { pos: 0, results: [] };
+  day.tested ||= [];
+  const quiz = day.quiz;
+  const valid = quiz && Array.isArray(quiz.kanji) && Array.isArray(quiz.results);
+  const finished = valid && quiz.pos >= quizItems(quiz.kanji).length;
+  if (!valid || (finished && untested().length)) {
+    day.quiz = { kanji: untested(), pos: 0, results: [] };
+    // kanji with no sentence or reading can't be tested yet; count them as tested
+    if (!quizItems(day.quiz.kanji).length) day.tested = [...new Set([...day.tested, ...day.quiz.kanji])];
+    save();
+  }
   return day.quiz;
 }
 
@@ -553,6 +567,9 @@ function gradeAnswer(ok) {
   }
   quiz.pos++;
   view.checked = null;
+  if (quiz.pos >= items.length) {
+    state.day.tested = [...new Set([...state.day.tested, ...quiz.kanji])];
+  }
   save();
   if (quiz.pos >= items.length) {
     const allOk = quiz.results.every((r) => r.ok);
@@ -647,7 +664,7 @@ app.addEventListener('click', (e) => {
   else if (a === 'check') view.check?.();
   else if (a === 'grade') gradeAnswer(el.dataset.ok === '1');
   else if (a === 'retake') {
-    state.day.quiz = { pos: 0, results: [] };
+    state.day.quiz = { kanji: ensureQuiz().kanji, pos: 0, results: [] };
     save();
     go({ name: 'memo' });
   } else if (a === 'next') {
