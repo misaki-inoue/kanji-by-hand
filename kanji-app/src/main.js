@@ -204,6 +204,7 @@ function renderHome() {
     <section class="card">
       <div class="label">${s.level}</div>
       <div class="chips">${levels}</div>
+      ${s.levelNote ? `<p class="level-note">ℹ️ ${s.levelNote}</p>` : ''}
     </section>
     <section class="card">
       <div class="row">

@@ -55,6 +55,7 @@ export const T = {
     quota: '1日のノルマ',
     level: '漢検レベル',
     locked: '準備中',
+    levelNote: '',
     tapToStart: '漢字をタップして練習しよう',
     strokes: (n) => `${n}画`,
     order: '書き順',
@@ -94,6 +95,8 @@ export const T = {
     quota: 'Daily goal',
     level: 'Kanken level',
     locked: 'Soon',
+    levelNote:
+      'Kanken levels count down, Japanese-style: you start at Level 10 (the easiest) and work toward Level 1 (the hardest).',
     tapToStart: 'Tap a kanji to practice',
     strokes: (n) => `${n} strokes`,
     order: 'Stroke order',
