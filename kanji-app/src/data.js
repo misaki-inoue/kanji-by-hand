@@ -108,6 +108,10 @@ export const T = {
     goMemo: '暗記テストへ',
     streak: (n) => `${n}日連続`,
     reset: '今日をリセット',
+    resetTitle: '今日の進み具合をリセットしますか？',
+    resetBody: '今日練習した漢字とテストの結果が消えて、同じ漢字からやり直しになります。XP・連続日数・復習リストはそのまま残ります。',
+    resetOk: 'リセットする',
+    cancel: 'キャンセル',
   },
   en: {
     title: 'Kanji by Hand',
@@ -162,5 +166,9 @@ export const T = {
     goMemo: 'Start memory test',
     streak: (n) => `${n}-day streak`,
     reset: 'Reset today',
+    resetTitle: "Reset today's progress?",
+    resetBody: "Today's practiced kanji and test results will be cleared, and you'll start again from the same kanji. Your XP, streak and review list are kept.",
+    resetOk: 'Reset',
+    cancel: 'Cancel',
   },
 };

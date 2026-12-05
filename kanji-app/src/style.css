@@ -168,3 +168,20 @@ svg { display: block; width: 100%; height: auto; }
 @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
 .result-part .results { justify-content: flex-start; margin-top: 8px; }
 .result-part b { font-size: 15px; }
+
+/* confirmation modal */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 30; background: rgba(29, 29, 31, 0.45);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+  animation: fadein 0.15s ease-out;
+}
+.modal {
+  width: min(100%, 360px); background: var(--card); border-radius: 20px; padding: 20px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2); animation: popin 0.18s ease-out;
+}
+.modal h3 { margin: 0 0 8px; font-size: 18px; }
+.modal p { margin: 0 0 18px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.modal .row button { flex: 1; }
+.primary.danger { background: #c92a2a; box-shadow: 0 4px 0 #8f1d1d; }
+@keyframes fadein { from { opacity: 0; } }
+@keyframes popin { from { opacity: 0; transform: scale(0.94); } }

@@ -856,13 +856,52 @@ app.addEventListener('click', (e) => {
     const k = state.day.set.find((x) => !state.day.done.includes(x));
     go(k ? { name: 'practice', k, mode: 'daily' } : { name: 'home' });
   } else if (a === 'reset') {
-    // demo helper: forget today's progress so the same kanji come back
-    state.mastered = state.mastered.filter((k) => !state.day.done.includes(k));
-    state.day = null;
-    save();
-    go({ name: 'home' });
+    const s = t();
+    confirmDialog({
+      title: s.resetTitle,
+      body: s.resetBody,
+      ok: s.resetOk,
+      cancel: s.cancel,
+      onOk: () => {
+        // forget today's progress so the same kanji come back
+        state.mastered = state.mastered.filter((k) => !state.day.done.includes(k));
+        state.day = null;
+        save();
+        go({ name: 'home' });
+      },
+    });
   }
 });
+
+// Small confirmation modal. Cancel, tapping the backdrop or Esc closes it without doing anything.
+function confirmDialog({ title, body, ok, cancel, onOk }) {
+  const wrap = document.createElement('div');
+  wrap.className = 'modal-backdrop';
+  wrap.innerHTML = `
+    <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="modal-title">
+      <h3 id="modal-title">${title}</h3>
+      <p>${body}</p>
+      <div class="row">
+        <button class="secondary" data-m="cancel">${cancel}</button>
+        <button class="primary danger" data-m="ok">${ok}</button>
+      </div>
+    </div>`;
+  const close = () => {
+    wrap.remove();
+    document.removeEventListener('keydown', onKey);
+  };
+  const onKey = (e) => e.key === 'Escape' && close();
+  wrap.addEventListener('click', (e) => {
+    const m = e.target.closest('[data-m]')?.dataset.m;
+    if (m === 'ok') {
+      close();
+      onOk();
+    } else if (m === 'cancel' || e.target === wrap) close();
+  });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(wrap);
+  wrap.querySelector('[data-m="cancel"]').focus();
+}
 
 document.documentElement.lang = state.lang === 'jp' ? 'ja' : 'en';
 render();
