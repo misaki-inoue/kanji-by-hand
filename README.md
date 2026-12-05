@@ -24,6 +24,10 @@ npm run dev        # copies stroke data to public/strokes, then starts Vite on a
 
 Open http://localhost:5173 (use your browser's phone emulation), or open the "Network" URL that Vite prints on a phone on the same Wi-Fi.
 
+## How this was planned
+
+The app was scoped with the Claude Code skill in [`.claude/skills/mockup-brainstorm/`](.claude/skills/mockup-brainstorm/SKILL.md). It asks for a time limit and the must-show features, has Sonnet subagents propose several local-only mockup plans, and has an Opus subagent check them and compare them. The plan it produced is in [`mockup-brainstorm/kanji-practice-app/`](mockup-brainstorm/kanji-practice-app/mockup-plan.md). Because the skill lives in this repo, Claude Code picks it up automatically: run `/mockup-brainstorm` from the repo root.
+
 ## Data
 
 Japanese stroke data comes from [`hanzi-writer-data-jp@0.0.1`](https://www.npmjs.com/package/hanzi-writer-data-jp), which is based on animCJK and Make Me A Hanzi (Arphic Public License / LGPL). It's pinned to 0.0.1 because 0.0.2 contains no character files. Sample sentences, readings and translations are hand-written in `kanji-app/src/data.js`.
