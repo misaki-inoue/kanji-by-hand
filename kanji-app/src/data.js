@@ -13,6 +13,13 @@ export const LEVELS = [
   { id: '5', jp: '5級', en: 'Level 5', kanji: [], locked: true },
 ];
 
+// Look-alike groups used to pick tricky wrong answers for the multiple-choice part.
+export const SIMILAR = [
+  '一二三', '人入八大', '大天犬太', '日目白田口', '田町男', '木本林森休', '山出',
+  '川小', '月円用', '火水', '土王玉主', '子字学', '千十', '右石左', '力九刀',
+  '夕名', '上下止', '早草', '先生年', '立竹', '中虫', '耳目', '五正', '四西',
+];
+
 // Readings & meanings (only for the first kanji in the mockup).
 export const INFO = {
   一: { on: 'イチ', kun: 'ひと(つ)', romaji: 'ichi / hito(tsu)', en: 'one' },
@@ -67,6 +74,13 @@ export const T = {
     on: '音',
     kun: '訓',
     quizTitle: '暗記テスト',
+    partChoose: 'パート1：選ぶ',
+    partWrite: 'パート2：書く',
+    chooseHint: '□に入る漢字を選ぼう',
+    choiceRight: '正解！',
+    choiceWrong: (k) => `正解は「${k}」`,
+    pickFor: (r) => `「${r}」の漢字を選ぼう`,
+    partTwoStart: 'パート2：書いてみよう ✍️',
     quizHint: '□に入る漢字を書いて、答え合わせしよう',
     clear: '消す',
     check: '答え合わせ',
@@ -77,9 +91,10 @@ export const T = {
     missedSub: 'まちがえた漢字は復習リストに入りました',
     toReview: '復習へ',
     reviewTitle: '復習',
-    reviewHint: 'まちがえた漢字は ① なぞり練習 → ② 暗記チェック で覚え直そう。暗記チェックで正解すると復習リストから消えます',
+    reviewHint: 'まちがえた漢字は ① なぞり練習 → ② 選ぶ → ③ 書く で覚え直そう。②と③の両方に正解すると復習リストから消えます',
     reviewStep1: '① なぞり練習',
-    reviewStep2: '② 暗記チェック',
+    reviewStep2: '② 暗記チェック（選ぶ）',
+    reviewStep3: '③ 暗記チェック（書く）',
     toReviewTest: '② 暗記チェックへ',
     reviewTestTitle: '暗記チェック',
     reviewKeepTrying: 'もう一度がんばろう！',
@@ -113,6 +128,13 @@ export const T = {
     on: 'On',
     kun: 'Kun',
     quizTitle: 'Memory test',
+    partChoose: 'Part 1: Choose',
+    partWrite: 'Part 2: Write',
+    chooseHint: 'Pick the kanji that fits the blank',
+    choiceRight: 'Correct!',
+    choiceWrong: (k) => `The answer is ${k}`,
+    pickFor: (r) => `Pick the kanji for "${r}"`,
+    partTwoStart: 'Part 2: now write them ✍️',
     quizHint: 'Write the missing kanji, then check your answer',
     clear: 'Clear',
     check: 'Check answer',
@@ -123,9 +145,10 @@ export const T = {
     missedSub: 'Missed kanji were added to your review list',
     toReview: 'Review mistakes',
     reviewTitle: 'Review',
-    reviewHint: 'For each missed kanji: ① stroke practice, then ② a memory check. Get the memory check right to clear it from your list.',
+    reviewHint: 'For each missed kanji: ① stroke practice, ② pick it from a few choices, ③ write it from memory. Get both ② and ③ right to clear it from your list.',
     reviewStep1: '① Stroke practice',
-    reviewStep2: '② Memory check',
+    reviewStep2: '② Memory check: choose',
+    reviewStep3: '③ Memory check: write',
     toReviewTest: '② Memory check',
     reviewTestTitle: 'Memory check',
     reviewKeepTrying: 'Keep trying!',

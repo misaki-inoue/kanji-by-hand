@@ -1,12 +1,13 @@
 import './style.css';
 import confetti from 'canvas-confetti';
-import { LEVELS, INFO, SENTENCES, T } from './data.js';
+import { LEVELS, INFO, SENTENCES, SIMILAR, T } from './data.js';
 
 // ---------- state (localStorage) ----------
 const KEY = 'kbh:v1';
 const COLORS = ['#e8433a', '#2f8fd8', '#f39a1e', '#2aa25a', '#8e4fc6', '#f0742a', '#34495e', '#16a5a5', '#d63384', '#8a5a44'];
 const XP_KANJI = 10;
 const XP_QUOTA_BONUS = 20;
+const XP_CHOICE = 3;
 const XP_SENTENCE = 5;
 const XP_REVIEW = 10; // for clearing a missed kanji (trace + memory check)
 
@@ -198,8 +199,7 @@ function renderHome() {
   ).join('');
   const tiles = day.set.map((k) => tile(k, { done: day.done.includes(k) })).join('');
   const quiz = day.quiz;
-  const quizFinished =
-    !untested().length && quiz && Array.isArray(quiz.kanji) && quiz.pos >= quizItems(quiz.kanji).length;
+  const testDone = !untested().length && quiz && Array.isArray(quiz.kanji) && quiz.phase && quizFinished(quiz);
   app.innerHTML = `${header()}
   <main>
     <section class="card">
@@ -221,7 +221,7 @@ function renderHome() {
       <div class="tiles">${tiles}</div>
       ${
         quotaDone()
-          ? `<button class="primary" data-action="memo">${quizFinished ? s.quizResults : s.goMemo} →</button>`
+          ? `<button class="primary" data-action="memo">${testDone ? s.quizResults : s.goMemo} →</button>`
           : `<p class="hint">${s.tapToStart}</p>`
       }
     </section>
@@ -464,13 +464,13 @@ function sentenceHTML(sen, blank, revealed) {
     .join('');
 }
 
-function promptHTML(item, revealed) {
+function promptHTML(item, revealed, mode = 'write') {
   const s = t();
   if (item.i == null) {
     const info = INFO[item.k];
     const reading = state.lang === 'jp' ? info.kun : `${info.romaji} — ${info.en}`;
     return `<div class="jp-line">${revealed ? `<span class="hl">${item.k}</span>` : '<span class="blank"></span>'}</div>
-      <div class="romaji">${s.writeFor(reading)}</div>`;
+      <div class="romaji">${mode === 'choose' ? s.pickFor(reading) : s.writeFor(reading)}</div>`;
   }
   const sen = SENTENCES[item.i];
   return `<div class="jp-line">${sentenceHTML(sen, item.k, revealed)}</div>
@@ -480,23 +480,88 @@ function promptHTML(item, revealed) {
 // Practiced kanji that haven't been through a finished test round today.
 const untested = () => state.day.done.filter((k) => !(state.day.tested || []).includes(k));
 
-// A test round covers a fixed list of kanji. Raising the quota after a round is finished
-// starts a new round with only the newly practiced kanji, not the ones already tested.
+// A test round covers a fixed list of kanji and has two parts over the same questions:
+// 'choose' (pick the kanji from 3-5 options) then 'write' (write it from memory).
+// Raising the quota after a round is finished starts a new round with only the new kanji.
+const newQuiz = (kanji) => ({ kanji, phase: 'choose', pos: 0, results: [] });
+const quizFinished = (quiz) => quiz.phase === 'write' && quiz.pos >= quizItems(quiz.kanji).length;
+
 function ensureQuiz() {
   const day = state.day;
   day.tested ||= [];
   const quiz = day.quiz;
-  const valid = quiz && Array.isArray(quiz.kanji) && Array.isArray(quiz.results);
-  const finished = valid && quiz.pos >= quizItems(quiz.kanji).length;
-  if (!valid || (finished && untested().length)) {
-    day.quiz = { kanji: untested(), pos: 0, results: [] };
+  const valid = quiz && Array.isArray(quiz.kanji) && Array.isArray(quiz.results) && quiz.phase;
+  if (!valid || (quizFinished(quiz) && untested().length)) {
+    day.quiz = newQuiz(untested());
     // kanji with no sentence or reading can't be tested yet; count them as tested
-    if (!quizItems(day.quiz.kanji).length) day.tested = [...new Set([...day.tested, ...day.quiz.kanji])];
+    if (!quizItems(day.quiz.kanji).length) {
+      day.tested = [...new Set([...day.tested, ...day.quiz.kanji])];
+      day.quiz.phase = 'write';
+    }
     save();
   }
   return day.quiz;
 }
 
+// ---------- multiple choice ----------
+// Small seeded RNG so the same question always shows the same choices (survives re-renders).
+function seeded(str) {
+  let h = 1779033703;
+  for (const c of str) h = Math.imul(h ^ c.codePointAt(0), 3432918353);
+  return () => {
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+}
+function shuffle(arr, rnd) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// 3-5 options: the answer, look-alikes first, then other kanji from the level.
+function choicesFor(item, salt = '') {
+  const rnd = seeded(`${state.day.date}|${item.k}|${item.i}|${salt}`);
+  const count = 3 + Math.floor(rnd() * 3);
+  const similar = shuffle([...new Set(SIMILAR.filter((g) => g.includes(item.k)).join(''))], rnd);
+  const others = shuffle(level().kanji, rnd);
+  const distractors = [...new Set([...similar, ...others])].filter((c) => c !== item.k).slice(0, count - 1);
+  return shuffle([item.k, ...distractors], rnd);
+}
+
+function renderChoiceScreen({ item, title, hint, counter, barDone, barTotal, back, chosen, salt }) {
+  const s = t();
+  const answered = chosen != null;
+  const right = chosen === item.k;
+  const buttons = choicesFor(item, salt)
+    .map((c) => {
+      const cls = !answered ? '' : c === item.k ? 'right' : c === chosen ? 'picked-wrong' : 'dim';
+      return `<button class="choice ${cls}" data-action="choose" data-c="${c}" ${answered ? 'disabled' : ''}>${c}</button>`;
+    })
+    .join('');
+  app.innerHTML = `${header()}
+  <main>
+    <div class="row"><button class="link" data-action="${back}">${s.back}</button>
+      <span class="label">${counter}</span></div>
+    ${progressBar(barDone, barTotal, 'memo-bar')}
+    <h2>${title}</h2>
+    <p class="hint left">${hint}</p>
+    <article class="card sentence">${promptHTML(item, answered, 'choose')}</article>
+    <div class="choices">${buttons}</div>
+    ${
+      answered
+        ? `<p class="instruction ${right ? 'good' : 'bad'}">${right ? s.choiceRight : s.choiceWrong(item.k)}</p>
+           <button class="primary" data-action="choose-next">${s.next} →</button>`
+        : ''
+    }
+  </main>`;
+}
+
+// ---------- handwriting ----------
 // Shared write-from-memory screen: prompt, blank writing box, Check answer, then self-grade.
 function renderTestScreen({ item, title, hint, counter, barDone, barTotal, back, checked, onChecked }) {
   const s = t();
@@ -544,46 +609,169 @@ function renderTestScreen({ item, title, hint, counter, barDone, barTotal, back,
   if (checked) view.check(); // re-render (e.g. language switch) after checking keeps the answer visible
 }
 
+// ---------- daily memory test ----------
 function renderMemo() {
   const s = t();
   const quiz = ensureQuiz();
   const items = quizItems();
-  if (quiz.pos >= items.length) return renderResults(items);
-  renderTestScreen({
+  if (quizFinished(quiz)) return renderResults(items);
+  const n = items.length;
+  const choosing = quiz.phase === 'choose';
+  const common = {
     item: items[quiz.pos],
     title: s.quizTitle,
-    hint: s.quizHint,
-    counter: `${quiz.pos + 1} / ${items.length}`,
-    barDone: quiz.pos,
-    barTotal: items.length,
+    counter: `${choosing ? s.partChoose : s.partWrite} · ${quiz.pos + 1} / ${n}`,
+    barDone: (choosing ? 0 : n) + quiz.pos,
+    barTotal: n * 2,
     back: 'home',
-    checked: view.checked === quiz.pos,
-    onChecked: () => (view.checked = quiz.pos),
-  });
+  };
+  if (choosing) {
+    const prev = quiz.results.find((r) => r.part === 'choose' && r.n === quiz.pos);
+    renderChoiceScreen({ ...common, hint: s.chooseHint, chosen: prev ? prev.chosen : null });
+  } else {
+    renderTestScreen({
+      ...common,
+      hint: s.quizHint,
+      checked: view.checked === quiz.pos,
+      onChecked: () => (view.checked = quiz.pos),
+    });
+  }
 }
 
-// Review step 2: memory check for one missed kanji, using one of its sentences (picked at random).
+function markWrong(k) {
+  if (!state.wrong.includes(k)) state.wrong.push(k);
+}
+
+function chooseAnswer(c) {
+  if (view.name === 'review-test') {
+    view.chosen = c;
+    view.chooseOk = c === view.item.k;
+    return render();
+  }
+  const quiz = ensureQuiz();
+  const item = quizItems()[quiz.pos];
+  if (!item || quiz.phase !== 'choose' || quiz.results.some((r) => r.part === 'choose' && r.n === quiz.pos)) return;
+  const ok = c === item.k;
+  quiz.results.push({ part: 'choose', n: quiz.pos, k: item.k, i: item.i, chosen: c, ok });
+  if (ok) {
+    state.xp += XP_CHOICE;
+    floatXP(`+${XP_CHOICE} XP`);
+  } else {
+    markWrong(item.k);
+    if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
+  }
+  save();
+  render();
+}
+
+function chooseNext() {
+  if (view.name === 'review-test') {
+    view.step = 'write';
+    return render();
+  }
+  const quiz = ensureQuiz();
+  quiz.pos++;
+  if (quiz.pos >= quizItems().length) {
+    quiz.phase = 'write';
+    quiz.pos = 0;
+    floatXP(t().partTwoStart);
+  }
+  save();
+  render();
+}
+
+function gradeAnswer(ok) {
+  const quiz = ensureQuiz();
+  const items = quizItems();
+  const item = items[quiz.pos];
+  if (!item || quiz.phase !== 'write') return;
+  quiz.results.push({ part: 'write', n: quiz.pos, k: item.k, i: item.i, ok });
+  if (ok) {
+    state.xp += XP_SENTENCE;
+    floatXP(`+${XP_SENTENCE} XP`);
+  } else {
+    markWrong(item.k);
+  }
+  quiz.pos++;
+  view.checked = null;
+  const finished = quiz.pos >= items.length;
+  if (finished) state.day.tested = [...new Set([...state.day.tested, ...quiz.kanji])];
+  save();
+  if (finished) {
+    const allOk = quiz.results.every((r) => r.ok);
+    confetti({ particleCount: allOk ? 180 : 80, spread: 100, origin: { y: 0.5 } });
+  }
+  render();
+}
+
+function renderResults(items) {
+  const s = t();
+  const quiz = ensureQuiz();
+  const part = (name, label) => {
+    const rs = quiz.results.filter((r) => r.part === name);
+    const ok = rs.filter((r) => r.ok).length;
+    return `<section class="card result-part">
+      <div class="row"><div class="label">${label}</div><b>${s.score(ok, items.length)}</b></div>
+      <div class="results">${rs
+        .map((r) => `<span class="result ${r.ok ? 'ok' : 'ng'}">${r.k} ${r.ok ? '○' : '×'}</span>`)
+        .join('')}</div></section>`;
+  };
+  const okCount = quiz.results.filter((r) => r.ok).length;
+  const missed = quiz.results.some((r) => !r.ok);
+  app.innerHTML = `${header()}
+  <main>
+    <div class="row"><button class="link" data-action="home">${s.back}</button>
+      <span class="label">${items.length} / ${items.length}</span></div>
+    ${progressBar(1, 1, 'memo-bar')}
+    <h2>${s.resultTitle}</h2>
+    <div class="card banner">
+      <div class="score">${s.score(okCount, items.length * 2)}</div>
+      <div>${missed ? s.missedSub : s.allDoneSub}</div>
+    </div>
+    ${part('choose', s.partChoose)}
+    ${part('write', s.partWrite)}
+    ${
+      state.wrong.length
+        ? `<button class="primary" data-action="review">${s.toReview} (${state.wrong.length}) →</button>`
+        : `<div class="card banner"><b>${s.allDone}</b></div>`
+    }
+    <button class="link" data-action="retake">${s.retake}</button>
+  </main>`;
+}
+
+// ---------- review memory check (② choose → ③ write) ----------
 function renderReviewTest() {
   const s = t();
   const items = quizItems([view.k]);
   if (!items.length) return go({ name: 'review' });
   if (view.itemIdx == null) view.itemIdx = Math.floor(Math.random() * items.length);
-  renderTestScreen({
-    item: items[view.itemIdx % items.length],
-    title: s.reviewTestTitle,
-    hint: s.quizHint,
-    counter: `${s.reviewTitle} · ${s.reviewStep2}`,
-    barDone: 1,
-    barTotal: 2,
-    back: 'review',
-    checked: view.checked === true,
-    onChecked: () => (view.checked = true),
-  });
+  view.item = items[view.itemIdx % items.length];
+  view.step ||= 'choose';
+  const common = { item: view.item, title: s.reviewTestTitle, back: 'review', barTotal: 3 };
+  if (view.step === 'choose') {
+    renderChoiceScreen({
+      ...common,
+      hint: s.chooseHint,
+      counter: `${s.reviewTitle} · ${s.reviewStep2}`,
+      barDone: 1,
+      chosen: view.chosen ?? null,
+      salt: `review${view.itemIdx}`,
+    });
+  } else {
+    renderTestScreen({
+      ...common,
+      hint: s.quizHint,
+      counter: `${s.reviewTitle} · ${s.reviewStep3}`,
+      barDone: 2,
+      checked: view.checked === true,
+      onChecked: () => (view.checked = true),
+    });
+  }
 }
 
 function gradeReview(ok) {
   const k = view.k;
-  if (ok) {
+  if (ok && view.chooseOk) {
     state.wrong = state.wrong.filter((x) => x !== k);
     state.xp += XP_REVIEW;
     floatXP(`+${XP_REVIEW} XP`);
@@ -595,58 +783,6 @@ function gradeReview(ok) {
   }
   save();
   go({ name: 'review' });
-}
-
-function gradeAnswer(ok) {
-  const quiz = ensureQuiz();
-  const items = quizItems();
-  const item = items[quiz.pos];
-  if (!item) return;
-  quiz.results.push({ k: item.k, i: item.i, ok });
-  if (ok) {
-    state.xp += XP_SENTENCE;
-    floatXP(`+${XP_SENTENCE} XP`);
-  } else if (!state.wrong.includes(item.k)) {
-    state.wrong.push(item.k);
-  }
-  quiz.pos++;
-  view.checked = null;
-  if (quiz.pos >= items.length) {
-    state.day.tested = [...new Set([...state.day.tested, ...quiz.kanji])];
-  }
-  save();
-  if (quiz.pos >= items.length) {
-    const allOk = quiz.results.every((r) => r.ok);
-    confetti({ particleCount: allOk ? 180 : 80, spread: 100, origin: { y: 0.5 } });
-  }
-  render();
-}
-
-function renderResults(items) {
-  const s = t();
-  const quiz = ensureQuiz();
-  const okCount = quiz.results.filter((r) => r.ok).length;
-  const missed = [...new Set(quiz.results.filter((r) => !r.ok).map((r) => r.k))];
-  app.innerHTML = `${header()}
-  <main>
-    <div class="row"><button class="link" data-action="home">${s.back}</button>
-      <span class="label">${items.length} / ${items.length}</span></div>
-    ${progressBar(1, 1, 'memo-bar')}
-    <h2>${s.resultTitle}</h2>
-    <div class="card banner">
-      <div class="score">${s.score(okCount, items.length)}</div>
-      <div>${missed.length ? s.missedSub : s.allDoneSub}</div>
-    </div>
-    <div class="results">${quiz.results
-      .map((r) => `<span class="result ${r.ok ? 'ok' : 'ng'}">${r.k} ${r.ok ? '○' : '×'}</span>`)
-      .join('')}</div>
-    ${
-      state.wrong.length
-        ? `<button class="primary" data-action="review">${s.toReview} (${state.wrong.length}) →</button>`
-        : `<div class="card banner"><b>${s.allDone}</b></div>`
-    }
-    <button class="link" data-action="retake">${s.retake}</button>
-  </main>`;
 }
 
 // ---------- review stage ----------
@@ -707,10 +843,12 @@ app.addEventListener('click', (e) => {
   else if (a === 'retry') view.retry?.();
   else if (a === 'clear') view.clear?.();
   else if (a === 'check') view.check?.();
+  else if (a === 'choose') chooseAnswer(el.dataset.c);
+  else if (a === 'choose-next') chooseNext();
   else if (a === 'grade') (view.name === 'review-test' ? gradeReview : gradeAnswer)(el.dataset.ok === '1');
   else if (a === 'review-test') go({ name: 'review-test', k: el.dataset.k });
   else if (a === 'retake') {
-    state.day.quiz = { kanji: ensureQuiz().kanji, pos: 0, results: [] };
+    state.day.quiz = newQuiz(ensureQuiz().kanji);
     save();
     go({ name: 'memo' });
   } else if (a === 'next') {
