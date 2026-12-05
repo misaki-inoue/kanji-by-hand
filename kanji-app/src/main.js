@@ -8,7 +8,7 @@ const COLORS = ['#e8433a', '#2f8fd8', '#f39a1e', '#2aa25a', '#8e4fc6', '#f0742a'
 const XP_KANJI = 10;
 const XP_QUOTA_BONUS = 20;
 const XP_SENTENCE = 5;
-const XP_REVIEW = 5;
+const XP_REVIEW = 10; // for clearing a missed kanji (trace + memory check)
 
 const todayStr = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -244,7 +244,7 @@ async function renderPractice(k, mode = 'daily') {
   app.innerHTML = `${header()}
   <main class="practice">
     <div class="row"><button class="link" data-action="${daily ? 'home' : 'review'}">${s.back}</button>
-      <span class="label" id="count">${daily ? `${state.day.done.length} / ${state.quota}` : `${s.reviewTitle} · ${state.wrong.length}`}</span></div>
+      <span class="label" id="count">${daily ? `${state.day.done.length} / ${state.quota}` : `${s.reviewTitle} · ${s.reviewStep1}`}</span></div>
     ${daily ? progressBar(state.day.done.length, state.quota) : ''}
     <section class="card info-card">
       <div class="diagram-wrap" id="diagram"></div>
@@ -267,7 +267,7 @@ async function renderPractice(k, mode = 'daily') {
     </div>
     <div class="row center">
       <button class="secondary" data-action="retry">↺ ${s.retry}</button>
-      <button class="primary hidden" id="next-btn" data-action="${daily ? 'next' : 'review'}">${s.next} →</button>
+      <button class="primary hidden" id="next-btn" data-action="${daily ? 'next' : 'review-test'}" data-k="${k}">${daily ? s.next : s.toReviewTest} →</button>
     </div>
   </main>`;
 
@@ -281,7 +281,7 @@ async function renderPractice(k, mode = 'daily') {
   if (view.name !== 'practice' || view.k !== k) return; // navigated away meanwhile
   document.querySelector('#diagram').innerHTML = diagramSVG(data);
   document.querySelector('#stroke-count').textContent = `${s.order} · ${s.strokes(data.strokes.length)}`;
-  setupTracing(data, () => (daily ? onKanjiDone(k) : onReviewDone(k)));
+  setupTracing(data, () => (daily ? onKanjiDone(k) : onReviewDone()));
 }
 
 // Finger drawing on a canvas laid over the box. onStroke() fires for every deliberate stroke.
@@ -418,14 +418,9 @@ function onKanjiDone(k) {
   }
 }
 
-function onReviewDone(k) {
-  state.wrong = state.wrong.filter((x) => x !== k);
-  state.xp += XP_REVIEW;
-  save();
-  refreshXP();
-  floatXP(`+${XP_REVIEW} XP`);
-  confetti({ particleCount: 40, spread: 50, origin: { y: 0.7 }, scalar: 0.8 });
-  document.querySelector('#count').textContent = `${t().reviewTitle} · ${state.wrong.length}`;
+// Review step 1 (tracing) done: unlock step 2, the memory check. The kanji only leaves
+// the review list once the memory check is marked correct.
+function onReviewDone() {
   document.querySelector('#next-btn').classList.remove('hidden');
 }
 
@@ -502,20 +497,16 @@ function ensureQuiz() {
   return day.quiz;
 }
 
-async function renderMemo() {
+// Shared write-from-memory screen: prompt, blank writing box, Check answer, then self-grade.
+function renderTestScreen({ item, title, hint, counter, barDone, barTotal, back, checked, onChecked }) {
   const s = t();
-  const quiz = ensureQuiz();
-  const items = quizItems();
-  if (quiz.pos >= items.length) return renderResults(items);
-  const item = items[quiz.pos];
-  const checked = view.checked === quiz.pos;
   app.innerHTML = `${header()}
   <main>
-    <div class="row"><button class="link" data-action="home">${s.back}</button>
-      <span class="label">${quiz.pos + 1} / ${items.length}</span></div>
-    ${progressBar(quiz.pos, items.length, 'memo-bar')}
-    <h2>${s.quizTitle}</h2>
-    <p class="hint left">${s.quizHint}</p>
+    <div class="row"><button class="link" data-action="${back}">${s.back}</button>
+      <span class="label">${counter}</span></div>
+    ${progressBar(barDone, barTotal, 'memo-bar')}
+    <h2>${title}</h2>
+    <p class="hint left">${hint}</p>
     <article class="card sentence">${promptHTML(item, checked)}</article>
     <div class="trace-box" id="trace-box">
       <div id="guide">${blankSVG(null)}</div>
@@ -538,7 +529,7 @@ async function renderMemo() {
     checkBtn.disabled = true;
   };
   view.check = async () => {
-    view.checked = quiz.pos;
+    onChecked();
     ink.setEnabled(false);
     document.querySelector('.sentence').innerHTML = promptHTML(item, true);
     document.querySelector('#quiz-buttons').classList.add('hidden');
@@ -551,6 +542,59 @@ async function renderMemo() {
     }
   };
   if (checked) view.check(); // re-render (e.g. language switch) after checking keeps the answer visible
+}
+
+function renderMemo() {
+  const s = t();
+  const quiz = ensureQuiz();
+  const items = quizItems();
+  if (quiz.pos >= items.length) return renderResults(items);
+  renderTestScreen({
+    item: items[quiz.pos],
+    title: s.quizTitle,
+    hint: s.quizHint,
+    counter: `${quiz.pos + 1} / ${items.length}`,
+    barDone: quiz.pos,
+    barTotal: items.length,
+    back: 'home',
+    checked: view.checked === quiz.pos,
+    onChecked: () => (view.checked = quiz.pos),
+  });
+}
+
+// Review step 2: memory check for one missed kanji, using one of its sentences (picked at random).
+function renderReviewTest() {
+  const s = t();
+  const items = quizItems([view.k]);
+  if (!items.length) return go({ name: 'review' });
+  if (view.itemIdx == null) view.itemIdx = Math.floor(Math.random() * items.length);
+  renderTestScreen({
+    item: items[view.itemIdx % items.length],
+    title: s.reviewTestTitle,
+    hint: s.quizHint,
+    counter: `${s.reviewTitle} · ${s.reviewStep2}`,
+    barDone: 1,
+    barTotal: 2,
+    back: 'review',
+    checked: view.checked === true,
+    onChecked: () => (view.checked = true),
+  });
+}
+
+function gradeReview(ok) {
+  const k = view.k;
+  if (ok) {
+    state.wrong = state.wrong.filter((x) => x !== k);
+    state.xp += XP_REVIEW;
+    floatXP(`+${XP_REVIEW} XP`);
+    confetti({ particleCount: 60, spread: 60, origin: { y: 0.6 } });
+  } else {
+    // still not remembered: keep it, move it to the back of the list
+    state.wrong = [...state.wrong.filter((x) => x !== k), k];
+    floatXP(t().reviewKeepTrying);
+  }
+  save();
+  go({ name: 'review' });
 }
 
 function gradeAnswer(ok) {
@@ -630,6 +674,7 @@ function render() {
   if (view.name === 'practice') renderPractice(view.k, view.mode);
   else if (view.name === 'memo') renderMemo();
   else if (view.name === 'review') renderReview();
+  else if (view.name === 'review-test') renderReviewTest();
   else renderHome();
 }
 
@@ -662,7 +707,8 @@ app.addEventListener('click', (e) => {
   else if (a === 'retry') view.retry?.();
   else if (a === 'clear') view.clear?.();
   else if (a === 'check') view.check?.();
-  else if (a === 'grade') gradeAnswer(el.dataset.ok === '1');
+  else if (a === 'grade') (view.name === 'review-test' ? gradeReview : gradeAnswer)(el.dataset.ok === '1');
+  else if (a === 'review-test') go({ name: 'review-test', k: el.dataset.k });
   else if (a === 'retake') {
     state.day.quiz = { kanji: ensureQuiz().kanji, pos: 0, results: [] };
     save();

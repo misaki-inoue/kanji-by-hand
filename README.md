@@ -6,7 +6,7 @@ A phone-first web app for practicing handwritten kanji by 漢検 (Kanji Kentei) 
 - Each kanji shows a stroke-order diagram with colored, numbered strokes. The trace box then shows **one stroke at a time**: trace it and the next one appears. There's no handwriting recognition.
 - Gamified with XP, confetti, a daily streak, an adjustable daily goal and a progress bar.
 - Once the daily goal is met, the app moves to a **memory test**. Each sample sentence has one of today's kanji blanked out. You write it from memory, tap **Check answer** to see the correct kanji faded behind your writing, then mark yourself **Correct** or **Wrong**.
-- Kanji you mark wrong go to a **Review** stage, which you can also open from the home screen. Trace a missed kanji again with the stroke guide to clear it. The review list is saved, so it carries over to later days.
+- Kanji you mark wrong go to a **Review** stage, which you can also open from the home screen. Each missed kanji has two steps: ① **stroke practice**, tracing with the stroke guide, then ② a **memory check**, where you write it from a sentence prompt and grade yourself. It's cleared from the list only when you mark the memory check correct. The review list is saved, so it carries over to later days.
 - JP/EN toggle: JP shows furigana, EN shows romaji and an English translation.
 - Progress is saved in the browser (localStorage). There's no server and no account.
 
