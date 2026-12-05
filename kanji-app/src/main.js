@@ -8,6 +8,7 @@ const COLORS = ['#e8433a', '#2f8fd8', '#f39a1e', '#2aa25a', '#8e4fc6', '#f0742a'
 const XP_KANJI = 10;
 const XP_QUOTA_BONUS = 20;
 const XP_SENTENCE = 5;
+const XP_REVIEW = 5;
 
 const todayStr = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -25,6 +26,7 @@ const defaults = () => ({
   streak: 0,
   lastComplete: null,
   mastered: [],
+  wrong: [], // kanji missed in the memory test, waiting for review
   day: null, // { date, set, done, memo }
 });
 
@@ -66,7 +68,7 @@ function fillSet() {
 
 function ensureDay() {
   if (!state.day || state.day.date !== todayStr()) {
-    state.day = { date: todayStr(), set: [], done: [], memo: [] };
+    state.day = { date: todayStr(), set: [], done: [], quiz: null };
   }
   fillSet();
   save();
@@ -146,6 +148,15 @@ function traceSVG(data, current) {
     ${GRID}<g transform="translate(0,900) scale(1,-1)">${parts.join('')}</g>${guide}</svg>`;
 }
 
+// Empty writing box (memory test), optionally with the faded answer behind the ink.
+function blankSVG(data) {
+  const paths = data
+    ? data.strokes.map((d, i) => `<path d="${d}" fill="${COLORS[i % COLORS.length]}" class="answer-path"/>`).join('')
+    : '';
+  return `<svg viewBox="-70 -70 1164 1164" class="trace-guide">${GRID}
+    <g transform="translate(0,900) scale(1,-1)">${paths}</g></svg>`;
+}
+
 // ---------- rendering ----------
 const app = document.querySelector('#app');
 let view = { name: 'home' };
@@ -171,6 +182,13 @@ function progressBar(done, total, cls = '') {
   return `<div class="bar ${cls}"><div class="fill" style="width:${pct}%"></div></div>`;
 }
 
+function tile(k, { done = false, action = 'practice', cls = '' } = {}) {
+  const info = INFO[k];
+  const sub = info ? (state.lang === 'jp' ? info.kun : info.en) : '';
+  return `<button class="tile ${done ? 'done' : ''} ${cls}" data-action="${action}" data-k="${k}">
+    <span class="tile-k">${k}</span><span class="tile-sub">${sub}</span>${done ? '<span class="check">✓</span>' : ''}</button>`;
+}
+
 function renderHome() {
   const s = t();
   const day = state.day;
@@ -178,15 +196,9 @@ function renderHome() {
     (l) => `<button class="chip ${l.id === state.level ? 'on' : ''}" ${l.locked ? 'disabled' : ''}>
       ${state.lang === 'jp' ? l.jp : l.en}${l.locked ? ` <small>🔒 ${s.locked}</small>` : ''}</button>`,
   ).join('');
-  const tiles = day.set
-    .map((k) => {
-      const done = day.done.includes(k);
-      const info = INFO[k];
-      const sub = info ? (state.lang === 'jp' ? info.kun : info.en) : '';
-      return `<button class="tile ${done ? 'done' : ''}" data-action="practice" data-k="${k}">
-        <span class="tile-k">${k}</span><span class="tile-sub">${sub}</span>${done ? '<span class="check">✓</span>' : ''}</button>`;
-    })
-    .join('');
+  const tiles = day.set.map((k) => tile(k, { done: day.done.includes(k) })).join('');
+  const quiz = day.quiz;
+  const quizFinished = quiz && quiz.pos >= quizItems().length;
   app.innerHTML = `${header()}
   <main>
     <section class="card">
@@ -207,22 +219,31 @@ function renderHome() {
       <div class="tiles">${tiles}</div>
       ${
         quotaDone()
-          ? `<button class="primary" data-action="memo">${s.goMemo} →</button>`
+          ? `<button class="primary" data-action="memo">${quizFinished ? s.quizResults : s.goMemo} →</button>`
           : `<p class="hint">${s.tapToStart}</p>`
       }
     </section>
+    ${
+      state.wrong.length
+        ? `<section class="card review-card">
+            <div class="row"><div class="label">${s.reviewTitle} <b>${state.wrong.length}</b></div></div>
+            <div class="tiles">${state.wrong.map((k) => tile(k, { action: 'review-practice', cls: 'wrong' })).join('')}</div>
+          </section>`
+        : ''
+    }
     <button class="link" data-action="reset">${s.reset}</button>
   </main>`;
 }
 
-async function renderPractice(k) {
+async function renderPractice(k, mode = 'daily') {
   const s = t();
   const info = INFO[k];
+  const daily = mode === 'daily';
   app.innerHTML = `${header()}
   <main class="practice">
-    <div class="row"><button class="link" data-action="home">${s.back}</button>
-      <span class="label" id="count">${state.day.done.length} / ${state.quota}</span></div>
-    ${progressBar(state.day.done.length, state.quota)}
+    <div class="row"><button class="link" data-action="${daily ? 'home' : 'review'}">${s.back}</button>
+      <span class="label" id="count">${daily ? `${state.day.done.length} / ${state.quota}` : `${s.reviewTitle} · ${state.wrong.length}`}</span></div>
+    ${daily ? progressBar(state.day.done.length, state.quota) : ''}
     <section class="card info-card">
       <div class="diagram-wrap" id="diagram"></div>
       <div class="info">
@@ -244,7 +265,7 @@ async function renderPractice(k) {
     </div>
     <div class="row center">
       <button class="secondary" data-action="retry">↺ ${s.retry}</button>
-      <button class="primary hidden" id="next-btn" data-action="next">${s.next} →</button>
+      <button class="primary hidden" id="next-btn" data-action="${daily ? 'next' : 'review'}">${s.next} →</button>
     </div>
   </main>`;
 
@@ -258,19 +279,14 @@ async function renderPractice(k) {
   if (view.name !== 'practice' || view.k !== k) return; // navigated away meanwhile
   document.querySelector('#diagram').innerHTML = diagramSVG(data);
   document.querySelector('#stroke-count').textContent = `${s.order} · ${s.strokes(data.strokes.length)}`;
-  setupTracing(k, data);
+  setupTracing(data, () => (daily ? onKanjiDone(k) : onReviewDone(k)));
 }
 
-function setupTracing(k, data) {
-  const s = t();
-  const n = data.strokes.length;
-  const box = document.querySelector('#trace-box');
-  const guide = document.querySelector('#guide');
-  const instr = document.querySelector('#instruction');
-  const canvas = document.querySelector('#ink');
+// Finger drawing on a canvas laid over the box. onStroke() fires for every deliberate stroke.
+function makeInk(canvas, onStroke) {
   const ctx = canvas.getContext('2d');
   const dpr = window.devicePixelRatio || 1;
-  const size = box.clientWidth;
+  const size = canvas.parentElement.clientWidth;
   canvas.width = size * dpr;
   canvas.height = size * dpr;
   ctx.scale(dpr, dpr);
@@ -279,10 +295,9 @@ function setupTracing(k, data) {
   ctx.lineWidth = Math.max(6, size * 0.04);
   ctx.strokeStyle = '#1d1d1f';
 
-  let current = 0;
-  let inks = []; // finished user strokes (arrays of points)
+  let inks = [];
   let live = null;
-
+  let enabled = true;
   const redraw = () => {
     ctx.clearRect(0, 0, size, size);
     for (const pts of [...inks, ...(live ? [live] : [])]) {
@@ -292,18 +307,12 @@ function setupTracing(k, data) {
       ctx.stroke();
     }
   };
-  const update = () => {
-    guide.innerHTML = traceSVG(data, current);
-    instr.textContent = current < n ? s.trace(current + 1, n) : s.traceDone;
-    instr.classList.toggle('good', current >= n);
-  };
   const pos = (e) => {
     const r = canvas.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
-
   canvas.onpointerdown = (e) => {
-    if (current >= n) return;
+    if (!enabled) return;
     canvas.setPointerCapture(e.pointerId);
     live = [pos(e)];
     redraw();
@@ -317,29 +326,59 @@ function setupTracing(k, data) {
     if (!live) return;
     let len = 0;
     for (let i = 1; i < live.length; i++) len += Math.hypot(live[i][0] - live[i - 1][0], live[i][1] - live[i - 1][1]);
-    // No recognition: any deliberate line counts. Tiny taps are ignored.
-    if (len > size * 0.05) {
-      inks.push(live);
-      current++;
-      if (navigator.vibrate) navigator.vibrate(15);
-      if (current >= n) onKanjiDone(k);
-    }
+    const counted = len > size * 0.05; // no recognition: any deliberate line counts, tiny taps are ignored
+    if (counted) inks.push(live);
     live = null;
     redraw();
-    update();
+    if (counted) onStroke?.();
   };
   canvas.onpointerup = finish;
   canvas.onpointercancel = finish;
+  return {
+    clear() {
+      inks = [];
+      live = null;
+      redraw();
+    },
+    count: () => inks.length,
+    setEnabled(v) {
+      enabled = v;
+    },
+  };
+}
 
+function setupTracing(data, onDone) {
+  const s = t();
+  const n = data.strokes.length;
+  const guide = document.querySelector('#guide');
+  const instr = document.querySelector('#instruction');
+  let current = 0;
+
+  const update = () => {
+    guide.innerHTML = traceSVG(data, current);
+    instr.textContent = current < n ? s.trace(current + 1, n) : s.traceDone;
+    instr.classList.toggle('good', current >= n);
+  };
+  const ink = makeInk(document.querySelector('#ink'), () => {
+    current++;
+    if (navigator.vibrate) navigator.vibrate(15);
+    if (current >= n) {
+      ink.setEnabled(false);
+      onDone();
+    }
+    update();
+  });
   view.retry = () => {
     if (current >= n) return;
     current = 0;
-    inks = [];
-    live = null;
-    redraw();
+    ink.clear();
     update();
   };
   update();
+}
+
+function refreshXP() {
+  document.querySelector('.pill.xp').textContent = `⭐ ${state.xp} XP`;
 }
 
 function onKanjiDone(k) {
@@ -364,7 +403,7 @@ function onKanjiDone(k) {
     confetti({ particleCount: 40, spread: 50, origin: { y: 0.7 }, scalar: 0.8 });
   }
   save();
-  document.querySelector('.pill.xp').textContent = `⭐ ${state.xp} XP`;
+  refreshXP();
   document.querySelector('#count').textContent = `${day.done.length} / ${state.quota}`;
   document.querySelector('.practice .bar .fill').style.width =
     `${Math.min(100, (day.done.length / state.quota) * 100)}%`;
@@ -372,9 +411,20 @@ function onKanjiDone(k) {
   btn.classList.remove('hidden');
   if (quotaDone()) {
     btn.textContent = `${t().goMemo} →`;
-    // move on to memorization automatically after the celebration
+    // move on to the memory test automatically after the celebration
     if (quotaJustDone) setTimeout(() => view.name === 'practice' && view.k === k && go({ name: 'memo' }), 1800);
   }
+}
+
+function onReviewDone(k) {
+  state.wrong = state.wrong.filter((x) => x !== k);
+  state.xp += XP_REVIEW;
+  save();
+  refreshXP();
+  floatXP(`+${XP_REVIEW} XP`);
+  confetti({ particleCount: 40, spread: 50, origin: { y: 0.7 }, scalar: 0.8 });
+  document.querySelector('#count').textContent = `${t().reviewTitle} · ${state.wrong.length}`;
+  document.querySelector('#next-btn').classList.remove('hidden');
 }
 
 function floatXP(text) {
@@ -385,56 +435,183 @@ function floatXP(text) {
   setTimeout(() => el.remove(), 1400);
 }
 
+// ---------- memory test ----------
 const kanjiOf = (sentence) => sentence.seg.filter(Array.isArray).map(([k]) => k).join('');
 
-function sentenceHTML(sen, highlight) {
+// One question per sentence that uses today's kanji (that kanji is blanked out).
+// Kanji without a sentence get a reading/meaning prompt instead, if we have one.
+function quizItems() {
+  const set = state.day.done;
+  const items = [];
+  SENTENCES.forEach((sen, i) => {
+    const chars = [...kanjiOf(sen)];
+    const k = set.find((c) => chars.includes(c));
+    if (k) items.push({ i, k });
+  });
+  set.forEach((k) => {
+    if (!items.some((it) => it.k === k) && INFO[k]) items.push({ i: null, k });
+  });
+  return items;
+}
+
+function sentenceHTML(sen, blank, revealed) {
   const jp = state.lang === 'jp';
   return sen.seg
     .map((part) => {
       if (!Array.isArray(part)) return part;
       const [k, r] = part;
-      const cls = [...k].some((c) => highlight.includes(c)) ? 'hl' : '';
-      return jp ? `<ruby class="${cls}">${k}<rt>${r}</rt></ruby>` : `<span class="${cls}">${k}</span>`;
+      const body = [...k]
+        .map((c) => (c === blank ? (revealed ? `<span class="hl">${c}</span>` : '<span class="blank"></span>') : c))
+        .join('');
+      return jp ? `<ruby>${body}<rt>${r}</rt></ruby>` : body;
     })
     .join('');
 }
 
-function renderMemo() {
+function promptHTML(item, revealed) {
   const s = t();
+  if (item.i == null) {
+    const info = INFO[item.k];
+    const reading = state.lang === 'jp' ? info.kun : `${info.romaji} — ${info.en}`;
+    return `<div class="jp-line">${revealed ? `<span class="hl">${item.k}</span>` : '<span class="blank"></span>'}</div>
+      <div class="romaji">${s.writeFor(reading)}</div>`;
+  }
+  const sen = SENTENCES[item.i];
+  return `<div class="jp-line">${sentenceHTML(sen, item.k, revealed)}</div>
+    ${state.lang === 'en' ? `<div class="romaji">${sen.romaji}</div><div class="en">${sen.en}</div>` : ''}`;
+}
+
+function ensureQuiz() {
   const day = state.day;
-  const set = day.done;
-  const list = SENTENCES.map((sen, i) => ({ sen, i })).filter(({ sen }) => [...kanjiOf(sen)].some((c) => set.includes(c)));
-  const missing = set.filter((k) => !list.some(({ sen }) => kanjiOf(sen).includes(k)));
-  const learned = list.filter(({ i }) => day.memo.includes(i)).length;
-  const cards = list
-    .map(({ sen, i }) => {
-      const got = day.memo.includes(i);
-      return `<article class="card sentence ${got ? 'got' : ''}">
-        <div class="jp-line">${sentenceHTML(sen, set)}</div>
-        ${state.lang === 'en' ? `<div class="romaji">${sen.romaji}</div><div class="en">${sen.en}</div>` : ''}
-        <button class="${got ? 'secondary' : 'primary'} small" data-action="got" data-i="${i}" ${got ? 'disabled' : ''}>
-          ${got ? '✓' : `${s.gotIt} +${XP_SENTENCE} XP`}</button>
-      </article>`;
-    })
-    .join('');
-  const allDone = list.length > 0 && learned === list.length;
+  if (!day.quiz || !Array.isArray(day.quiz.results)) day.quiz = { pos: 0, results: [] };
+  return day.quiz;
+}
+
+async function renderMemo() {
+  const s = t();
+  const quiz = ensureQuiz();
+  const items = quizItems();
+  if (quiz.pos >= items.length) return renderResults(items);
+  const item = items[quiz.pos];
+  const checked = view.checked === quiz.pos;
   app.innerHTML = `${header()}
   <main>
     <div class="row"><button class="link" data-action="home">${s.back}</button>
-      <span class="label">${learned} / ${list.length}</span></div>
-    ${progressBar(learned, list.length, 'memo-bar')}
-    <h2>${s.memoTitle}</h2>
-    <p class="hint">${s.memoHint}: <b class="set">${set.join(' ')}</b></p>
-    ${allDone ? `<div class="card banner"><b>${s.allDone}</b><div>${s.allDoneSub}</div></div>` : ''}
-    ${cards}
-    ${missing.length ? `<p class="muted">${missing.join(' ')} — ${s.noSentence}</p>` : ''}
+      <span class="label">${quiz.pos + 1} / ${items.length}</span></div>
+    ${progressBar(quiz.pos, items.length, 'memo-bar')}
+    <h2>${s.quizTitle}</h2>
+    <p class="hint left">${s.quizHint}</p>
+    <article class="card sentence">${promptHTML(item, checked)}</article>
+    <div class="trace-box" id="trace-box">
+      <div id="guide">${blankSVG(null)}</div>
+      <canvas id="ink"></canvas>
+    </div>
+    <div class="row center" id="quiz-buttons">
+      <button class="secondary" data-action="clear">↺ ${s.clear}</button>
+      <button class="primary" data-action="check" id="check-btn" disabled>${s.check}</button>
+    </div>
+    <div class="row center hidden" id="grade-buttons">
+      <button class="grade ok" data-action="grade" data-ok="1">${s.correct}</button>
+      <button class="grade ng" data-action="grade" data-ok="0">${s.wrong}</button>
+    </div>
+  </main>`;
+
+  const checkBtn = document.querySelector('#check-btn');
+  const ink = makeInk(document.querySelector('#ink'), () => (checkBtn.disabled = false));
+  view.clear = () => {
+    ink.clear();
+    checkBtn.disabled = true;
+  };
+  view.check = async () => {
+    view.checked = quiz.pos;
+    ink.setEnabled(false);
+    document.querySelector('.sentence').innerHTML = promptHTML(item, true);
+    document.querySelector('#quiz-buttons').classList.add('hidden');
+    document.querySelector('#grade-buttons').classList.remove('hidden');
+    try {
+      const data = await loadStrokes(item.k);
+      document.querySelector('#guide').innerHTML = blankSVG(data); // answer appears faded behind your writing
+    } catch {
+      /* answer text is still shown in the sentence */
+    }
+  };
+  if (checked) view.check(); // re-render (e.g. language switch) after checking keeps the answer visible
+}
+
+function gradeAnswer(ok) {
+  const quiz = ensureQuiz();
+  const items = quizItems();
+  const item = items[quiz.pos];
+  if (!item) return;
+  quiz.results.push({ k: item.k, i: item.i, ok });
+  if (ok) {
+    state.xp += XP_SENTENCE;
+    floatXP(`+${XP_SENTENCE} XP`);
+  } else if (!state.wrong.includes(item.k)) {
+    state.wrong.push(item.k);
+  }
+  quiz.pos++;
+  view.checked = null;
+  save();
+  if (quiz.pos >= items.length) {
+    const allOk = quiz.results.every((r) => r.ok);
+    confetti({ particleCount: allOk ? 180 : 80, spread: 100, origin: { y: 0.5 } });
+  }
+  render();
+}
+
+function renderResults(items) {
+  const s = t();
+  const quiz = ensureQuiz();
+  const okCount = quiz.results.filter((r) => r.ok).length;
+  const missed = [...new Set(quiz.results.filter((r) => !r.ok).map((r) => r.k))];
+  app.innerHTML = `${header()}
+  <main>
+    <div class="row"><button class="link" data-action="home">${s.back}</button>
+      <span class="label">${items.length} / ${items.length}</span></div>
+    ${progressBar(1, 1, 'memo-bar')}
+    <h2>${s.resultTitle}</h2>
+    <div class="card banner">
+      <div class="score">${s.score(okCount, items.length)}</div>
+      <div>${missed.length ? s.missedSub : s.allDoneSub}</div>
+    </div>
+    <div class="results">${quiz.results
+      .map((r) => `<span class="result ${r.ok ? 'ok' : 'ng'}">${r.k} ${r.ok ? '○' : '×'}</span>`)
+      .join('')}</div>
+    ${
+      state.wrong.length
+        ? `<button class="primary" data-action="review">${s.toReview} (${state.wrong.length}) →</button>`
+        : `<div class="card banner"><b>${s.allDone}</b></div>`
+    }
+    <button class="link" data-action="retake">${s.retake}</button>
+  </main>`;
+}
+
+// ---------- review stage ----------
+function renderReview() {
+  const s = t();
+  app.innerHTML = `${header()}
+  <main>
+    <div class="row"><button class="link" data-action="home">${s.back}</button>
+      <span class="label">${state.wrong.length}</span></div>
+    <h2>${s.reviewTitle}</h2>
+    ${
+      state.wrong.length
+        ? `<p class="hint left">${s.reviewHint}</p>
+           <section class="card"><div class="tiles">${state.wrong
+             .map((k) => tile(k, { action: 'review-practice', cls: 'wrong' }))
+             .join('')}</div></section>`
+        : `<div class="card banner"><b>${s.reviewEmpty}</b><div>${s.allDoneSub}</div></div>
+           <button class="primary" data-action="home">${s.backHome}</button>`
+    }
   </main>`;
 }
 
 function render() {
   ensureDay();
-  if (view.name === 'practice') renderPractice(view.k);
+  if (view.name === 'practice') renderPractice(view.k, view.mode);
   else if (view.name === 'memo') renderMemo();
+  else if (view.name === 'review') renderReview();
   else renderHome();
 }
 
@@ -447,7 +624,7 @@ function go(v) {
 // ---------- events ----------
 app.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]');
-  if (!el) return;
+  if (!el || el.disabled) return;
   const a = el.dataset.action;
   if (a === 'lang') {
     state.lang = el.dataset.lang;
@@ -459,28 +636,23 @@ app.addEventListener('click', (e) => {
     fillSet();
     save();
     render();
-  } else if (a === 'practice') go({ name: 'practice', k: el.dataset.k });
+  } else if (a === 'practice') go({ name: 'practice', k: el.dataset.k, mode: 'daily' });
+  else if (a === 'review-practice') go({ name: 'practice', k: el.dataset.k, mode: 'review' });
   else if (a === 'home') go({ name: 'home' });
   else if (a === 'memo') go({ name: 'memo' });
+  else if (a === 'review') go({ name: 'review' });
   else if (a === 'retry') view.retry?.();
-  else if (a === 'next') {
+  else if (a === 'clear') view.clear?.();
+  else if (a === 'check') view.check?.();
+  else if (a === 'grade') gradeAnswer(el.dataset.ok === '1');
+  else if (a === 'retake') {
+    state.day.quiz = { pos: 0, results: [] };
+    save();
+    go({ name: 'memo' });
+  } else if (a === 'next') {
     if (quotaDone()) return go({ name: 'memo' });
     const k = state.day.set.find((x) => !state.day.done.includes(x));
-    go(k ? { name: 'practice', k } : { name: 'home' });
-  } else if (a === 'got') {
-    e.stopPropagation();
-    const i = Number(el.dataset.i);
-    if (!state.day.memo.includes(i)) {
-      state.day.memo.push(i);
-      state.xp += XP_SENTENCE;
-      save();
-      floatXP(`+${XP_SENTENCE} XP`);
-      render();
-      const total = document.querySelectorAll('.sentence').length;
-      if (document.querySelectorAll('.sentence.got').length === total) {
-        confetti({ particleCount: 160, spread: 100, origin: { y: 0.5 } });
-      }
-    }
+    go(k ? { name: 'practice', k, mode: 'daily' } : { name: 'home' });
   } else if (a === 'reset') {
     // demo helper: forget today's progress so the same kanji come back
     state.mastered = state.mastered.filter((k) => !state.day.done.includes(k));
