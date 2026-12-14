@@ -19,7 +19,7 @@ Reviews a branch, fixes what's real, and repeats until the review comes back cle
 Take these from the caller (ship-feature passes all of them) or work them out:
 
 - **Base and worktree**: default base `origin/<default branch>`. Run `git fetch origin` first.
-- **Definition of Done**: from the caller, the PR body (`gh pr view --json body`) or the user. If there's none, the gate judges correctness only; say so.
+- **Definition of Done**: from the caller, the PR body (`gh pr view --json body`), the Linear issue named in it (`Closes MIS-<n>`: its `Done when` list and `Review` line, via `get_issue`) or the user. If there's none, the gate judges correctness only; say so.
 - **Build/test commands**: from CLAUDE.md, README, package scripts or CI workflows.
 - **Notes folder**: default `$(cd "$(git rev-parse --git-common-dir)" && pwd)/review-fix-loop/<branch with / replaced by ->/`.
 - **TOOLS**: the absolute path of the `.claude` folder that holds `hooks/no-new-comments.py` and `skills/ship-feature/scripts/leak-scan.sh`.
