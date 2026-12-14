@@ -133,6 +133,27 @@ The weights were: time to MVP 20, running cost 15, EC2/Postgres learning 13, tea
 - If the official Amplify flat-plan claim proves true, a Gen 3 version of Plan 1 would score about 3.40 and still sit below Plan 5.
 - If the budget fell to about $10/month, Plan 3 on a t4g.nano or Plan 5 on a Lightsail $7 bundle would be the fallback.
 
+## Addendum: Plan 5 reordered (infrastructure first)
+
+The developer chose to build EC2, PostgreSQL and accounts first, and to add the kana stage last. `plan-5.md` now runs in this order:
+
+| Phase | Weeks |
+|---|---|
+| AWS foundations and S3 + CloudFront hosting of the existing app | 1 |
+| EC2 server | 2–3 |
+| Accounts and sync | 4–5 |
+| Ops and GDPR, then accounts open to friends | 6–7 |
+| Kana stage | 7–8 |
+| Buffer | 9 |
+
+Total hours are unchanged at about 94–104.
+
+What changes:
+- **Nothing new ships early.** Friends see nothing new until about week 6–7, and kana moves from about week 2 to about week 8. If the schedule slips, the kana stage is what lands after two months.
+- **The score drops slightly.** "Time to MVP" falls from 4 to about 3, so Plan 5 scores about 3.81. It still ranks first, ahead of Plan 3 at 3.41.
+- **Kana still syncs.** Kana progress goes into the same snapshot, so the kana stage needs no backend change.
+- **Earlier timings are out of date.** The "kana week 2" figures elsewhere in this report and in `analysis.md` describe the original order.
+
 ## Addendum: development machine (macOS 12, Intel)
 
 Added after the evaluation. The developer's MacBook runs macOS 12.7.6 Monterey on Intel and can't be upgraded. Every plan's servers run Linux on AWS, so this only affects local tooling. **The ranking doesn't change.**
