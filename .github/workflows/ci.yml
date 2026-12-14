@@ -1,0 +1,218 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.check.outputs.api }}
+      alembic: ${{ steps.check.outputs.alembic }}
+      shell: ${{ steps.check.outputs.shell }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        run: |
+          echo "api=$([ -f api/pyproject.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "alembic=$([ -f api/alembic.ini ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "shell=$([ -n "$(git ls-files '*.sh' ':!:.claude/**')" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  site:
+    name: Site (Vite build + tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kanji-app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: kanji-app/package-lock.json
+      - run: npm ci
+      - run: npm run lint --if-present
+      - run: npm run typecheck --if-present
+      - run: npm test --if-present
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site-dist
+          path: kanji-app/dist
+          retention-days: 7
+
+  api-lint:
+    name: API (ruff + mypy)
+    needs: detect
+    if: needs.detect.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: api/uv.lock
+      - run: uv python install 3.12
+      - run: uv sync --frozen
+      - run: uv run ruff check --output-format=github .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+
+  api:
+    name: API (pytest on PostgreSQL 17)
+    needs: detect
+    if: needs.detect.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: kbh_owner
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: kbh_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kbh_owner -d kbh_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://kbh_owner@localhost:5432/kbh_test
+      GOOGLE_CLIENT_ID: ci-test-client-id
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: api/uv.lock
+      - run: uv python install 3.12
+      - run: uv sync --frozen
+      - name: Apply migrations to a fresh database
+        if: needs.detect.outputs.alembic == 'true'
+        run: uv run alembic upgrade head
+      - run: uv run pytest
+
+  shellcheck:
+    name: Shell scripts (shellcheck)
+    needs: detect
+    if: needs.detect.outputs.shell == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: git ls-files -z '*.sh' ':!:.claude/**' | xargs -0 shellcheck --severity=warning
+
+  deploy-api:
+    name: Deploy API (${{ github.ref_name == 'main' && 'prod' || 'dev' }})
+    needs: [detect, api, api-lint]
+    if: >-
+      github.event_name == 'push'
+      && (github.ref_name == 'main' || github.ref_name == 'dev')
+      && vars.AWS_DEPLOY_ENABLED == 'true'
+      && needs.detect.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+    concurrency:
+      group: deploy-api-${{ github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-northeast-1' }}
+      - name: Run deploy.sh on the instance via SSM
+        env:
+          INSTANCE_ID: ${{ vars.API_INSTANCE_ID }}
+          SHA: ${{ github.sha }}
+        run: |
+          command_id=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "kbh deploy $SHA" \
+            --parameters "commands=[\"/opt/kbh/deploy.sh $SHA\"]" \
+            --query Command.CommandId --output text)
+          for _ in $(seq 1 60); do
+            sleep 5
+            status=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in
+              Pending|InProgress|Delayed) continue ;;
+              *) break ;;
+            esac
+          done
+          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+            --query '{status: Status, stdout: StandardOutputContent, stderr: StandardErrorContent}' --output yaml
+          [ "$status" = "Success" ]
+
+  deploy-site:
+    name: Deploy site (${{ github.ref_name == 'main' && 'prod' || 'dev' }})
+    needs: [site, api, api-lint, deploy-api]
+    if: >-
+      !cancelled()
+      && github.event_name == 'push'
+      && (github.ref_name == 'main' || github.ref_name == 'dev')
+      && vars.AWS_DEPLOY_ENABLED == 'true'
+      && needs.site.result == 'success'
+      && contains(fromJSON('["success", "skipped"]'), needs.api.result)
+      && contains(fromJSON('["success", "skipped"]'), needs.api-lint.result)
+      && contains(fromJSON('["success", "skipped"]'), needs.deploy-api.result)
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+      url: ${{ vars.SITE_URL }}
+    concurrency:
+      group: deploy-site-${{ github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: kanji-app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: kanji-app/package-lock.json
+      - run: npm ci
+      - run: npm run build -- --base=/
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-northeast-1' }}
+      - name: Upload hashed assets (immutable)
+        run: >-
+          aws s3 sync dist/assets "s3://${{ vars.SITE_BUCKET }}/assets"
+          --cache-control "public, max-age=31536000, immutable"
+      - name: Upload everything else (no-cache)
+        run: >-
+          aws s3 sync dist "s3://${{ vars.SITE_BUCKET }}"
+          --delete --exclude "assets/*"
+          --cache-control "no-cache"
+      - name: Invalidate index.html
+        run: >-
+          aws cloudfront create-invalidation
+          --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}"
+          --paths /index.html
