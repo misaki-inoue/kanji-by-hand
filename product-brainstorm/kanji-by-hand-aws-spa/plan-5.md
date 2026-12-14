@@ -1,10 +1,11 @@
-# Plan 5: "Python-first learning hybrid": kana first, then one EC2 box you own
+# Plan 5: "Python-first learning hybrid": one EC2 box you own, then the kana stage
 
-**One-line pitch:** Ship the hiragana/katakana stage in two weeks as a purely client-side feature of the existing Vite SPA on S3 + CloudFront. Then build the account/sync backend the way a Python developer would want to learn it: one Graviton EC2 instance running PostgreSQL you install yourself and a FastAPI app, behind Caddy, reached through CloudFront `/api/*`. Expected bill: about **$16/month** (t4g.micro) or **$24/month** (t4g.small).
+**One-line pitch:** Move the existing Vite SPA to S3 + CloudFront in week 1, then build the account/sync backend the way a Python developer would want to learn it: one Graviton EC2 instance running PostgreSQL you install yourself and a FastAPI app, behind Caddy, reached through CloudFront `/api/*`. The hiragana/katakana stage comes last, once accounts and sync work. Expected bill: about **$16/month** (t4g.micro) or **$24/month** (t4g.small).
 
 > **Revised 2026-12-14** (after the evaluation):
 > - Added a section on deploying without Docker and on developing from a macOS 12 Intel MacBook (see "Deployment and development machine").
-> - Moved the AWS Paid-plan upgrade from Phase 4 to Phase 1.
+> - Moved the AWS Paid-plan upgrade to Phase 1.
+> - **Reordered the phases (at the developer's request): EC2, Postgres and accounts come first, and the kana stage moves to the end.** The kana-first timing in `analysis.md` and `report.md` no longer applies.
 > - Marked the Backblaze B2 off-site copy as able to slip past v1.
 >
 > Costs and the overall hour totals are unchanged.
@@ -13,7 +14,7 @@
 
 ## Approach summary
 
-The plan splits the brief into two halves with different risk profiles and ships the safe half first. **Weeks 1–2** need no backend at all. A 2-hour spike checks whether animCJK's Japanese kana data drops straight into the existing tracer (KanjiVG is the fallback). The 92 kana are then added as two new `LEVELS` entries, and hosting moves from GitHub Pages to **S3 + CloudFront** (price class 200, so both Tokyo and European edges serve the static files). Friends can play kana within a fortnight, still on localStorage. **Weeks 3–8** add the part the developer wants to learn. One **t4g.micro EC2 instance in ap-northeast-1** runs **self-installed PostgreSQL 17** and a **Python 3.12 FastAPI** app (uvicorn, psycopg 3, Alembic). **Caddy** with Let's Encrypt sits in front. CloudFront forwards `/api/*` to the box so the session cookie stays same-origin. Sign-in uses **Google Identity Services**: the ID token is verified server-side with the `google-auth` library, and sessions are stored in Postgres. Sync is deliberately simple: one JSON **snapshot per user with an integer version** (optimistic concurrency, merge on conflict). There is no event log. Infrastructure starts in the console with a `bootstrap.sh` kept in git. Terraform or CDK-in-Python is a later learning task, not a launch blocker. Ops is basic but real: `pg_dump` to S3 plus an encrypted off-AWS copy, unattended security upgrades, SSM Session Manager instead of SSH, CloudWatch alarms, AWS Budgets, and a short GDPR checklist. The developer never has to learn Node beyond running `npm run build`.
+The plan starts with the part the developer most wants to learn. **Week 1** moves the existing app from GitHub Pages to **S3 + CloudFront** (price class 200, so both Tokyo and European edges serve the static files) and sets up the AWS account properly. **Weeks 2–7** build the backend. One **t4g.micro EC2 instance in ap-northeast-1** runs **self-installed PostgreSQL 17** and a **Python 3.12 FastAPI** app (uvicorn, psycopg 3, Alembic). **Caddy** with Let's Encrypt sits in front. CloudFront forwards `/api/*` to the box so the session cookie stays same-origin. Sign-in uses **Google Identity Services**: the ID token is verified server-side with the `google-auth` library, and sessions are stored in Postgres. Sync is deliberately simple: one JSON **snapshot per user with an integer version** (optimistic concurrency, merge on conflict). There is no event log. **Weeks 7–8** add the hiragana/katakana stage: a 2-hour spike checks whether animCJK's Japanese kana data drops straight into the existing tracer (KanjiVG is the fallback), then the 92 kana become two new `LEVELS` entries, and their progress syncs through the same snapshot with no backend change. Infrastructure starts in the console with a `bootstrap.sh` kept in git. Terraform or CDK-in-Python is a later learning task, not a launch blocker. Ops is basic but real: `pg_dump` to S3 plus an encrypted off-AWS copy, unattended security upgrades, SSM Session Manager instead of SSH, CloudWatch alarms, AWS Budgets, and a short GDPR checklist. The developer never has to learn Node beyond running `npm run build`.
 
 ---
 
@@ -162,7 +163,7 @@ All non-GET requests require `X-Requested-With: kbh` and an `Origin` matching `h
 
 ### Kana stage: data approach
 
-**2-hour spike (first thing in week 1), with a time box and a decision rule:**
+**2-hour spike (start of Phase 5, or earlier as a side task), with a time box and a decision rule:**
 1. (20 min) Clone `parsimonhi/animCJK`. Look at `graphicsJaKana.txt` (expected: one JSON object per line, `{character, strokes:[outline paths], medians:[[[x,y]…]]}` in the Make Me a Hanzi 1024-box, y-up format that `hanzi-writer-data-jp` also uses).
 2. (40 min) Write `scripts/extract_kana.py` (**Python**, run with `python -I`). It reads the file and writes `public/strokes/あ.json` etc. for the 92 basic kana. Then add a temporary dev level with あ, ぬ, カ, ン and load it in the existing tracer.
 3. (30 min) Visual check against the renderer's `900 - y` flip: outlines align, medians run in the correct stroke direction, stroke counts match textbook order (e.g. あ=3, を=3, ふ=4, ヲ=3, ン=2).
@@ -186,15 +187,15 @@ Assumes **~12 h/week**, with Claude Code pairing. Hours include learning time fo
 
 | Phase | Calendar | Hours | Work | Milestone |
 |---|---|---|---|---|
-| **0. Spike** | Week 1 (day 1) | 2 | animCJK format + licence check, go/no-go on KanjiVG | Decision recorded in `CREDITS`/notes |
-| **1. Kana MVP on AWS static hosting** | Weeks 1–2 | 22 (+6–8 if KanjiVG) | `extract_kana.py`, `data.js` kana levels/INFO/SIMILAR/92 words (~8 h, the biggest chunk), level chips + romaji in EN mode. AWS account hardening (root MFA, IAM Identity Center user, Budgets, **upgrade to the Paid plan** before any friend data exists, so the Free-plan 6-month closure can never apply). Domain + Route 53 zone, ACM cert in **us-east-1**, S3 bucket + OAC, CloudFront PriceClass_200, GitHub Actions OIDC deploy. Phone tests on iOS Safari + Android Chrome | **MVP (end of week 2):** kana stage live at `https://kbh.example.com`, progress still local. GitHub Pages switched to a redirect |
-| **2. The box** | Weeks 3–4 | 22 | Launch t4g.micro Ubuntu 24.04 arm64 in the console. IAM instance profile (SSM core, CloudWatch agent, S3 put to backup prefix), IMDSv2 only, SG 80/443 only, no SSH key. `bootstrap.sh`: swap 2 GB, PGDG Postgres 17, Caddy, uv, Python 3.12, systemd units, `unattended-upgrades`. Elastic IP, `api-origin` A record, Caddy cert, CloudFront `/api/*` behaviour + origin header. FastAPI hello + `/api/health` via CloudFront. Alembic `0001_initial` | `curl https://kbh.example.com/api/health` → `{"db":"ok"}` from Tokyo and from a European VPN exit |
-| **3. Accounts + sync** | Weeks 5–6 | 24 | GIS client setup, `/api/auth/*`, sessions, `/api/progress` GET/PUT with versioning, pytest suite (~25 tests incl. conflict cases). Client `auth.js`, `sync.js`, `merge.js`, migration dialog, sign-out. GitHub Actions API deploy via SSM Run Command | **Beta:** developer signs in on phone + laptop and sees identical progress. Two friends (one Tokyo, one Europe) invited |
-| **4. Ops + GDPR** | Week 7 | 14 | Backup timers + **restore drill** onto a scratch instance. B2 off-site copy (can slip to after v1 if time is tight, since the Phase 1 Paid-plan upgrade removes the account-closure risk it mainly guards against). CloudWatch alarms + auto-recover. Route 53 health check. DLM snapshots. Privacy notice (EN/JP), `/api/me/export`, `DELETE /api/me` + UI. Security checklist pass (SG, headers, cookie flags, `pg_hba`). Upgrade AWS account to **Paid plan** | **v1 (end of week 7–8):** open to all friends (<50) |
-| **5. Buffer / polish** | Week 8 | 8–10 | Bugs from beta, in-app-browser warning (LINE/Instagram), docs (`RUNBOOK.md`: restore, resize, rotate secrets) | Brief's "1–2 months" met |
+| **1. AWS foundations + static hosting** | Week 1 | 10 | AWS account hardening (root MFA, IAM Identity Center user, Budgets at $15/$25/$40, **upgrade to the Paid plan** so the Free-plan 6-month closure can never apply). Domain + Route 53 zone, ACM cert in **us-east-1**, S3 bucket + OAC, CloudFront PriceClass_200. GitHub Actions OIDC deploy of the **existing kanji app** | Current app live at `https://kbh.example.com`. GitHub Pages switched to a redirect |
+| **2. The box** | Weeks 2–3 | 22 | Launch t4g.micro Ubuntu 24.04 arm64 in the console. IAM instance profile (SSM core, CloudWatch agent, S3 put to backup prefix), IMDSv2 only, SG 80/443 only, no SSH key. `bootstrap.sh`: swap 2 GB, PGDG Postgres 17, Caddy, uv, Python 3.12, systemd units, `unattended-upgrades`. Elastic IP, `api-origin` A record, Caddy cert, CloudFront `/api/*` behaviour + origin header. FastAPI hello + `/api/health` via CloudFront. Alembic `0001_initial`. `deploy.sh` with release folders | `curl https://kbh.example.com/api/health` → `{"db":"ok"}` from Tokyo and from a European VPN exit |
+| **3. Accounts + sync** | Weeks 4–5 | 24 | GIS client setup, `/api/auth/*`, sessions, `/api/progress` GET/PUT with versioning, pytest suite (~25 tests incl. conflict cases). Client `auth.js`, `sync.js`, `merge.js`, migration dialog, sign-out. GitHub Actions API deploy via SSM Run Command | **Beta:** developer signs in on phone + laptop and sees identical progress. Two friends (one Tokyo, one Europe) invited |
+| **4. Ops + GDPR** | Weeks 6–7 | 14 | Backup timers + **restore drill** onto a scratch instance. B2 off-site copy (can slip to after v1 if time is tight, since the Phase 1 Paid-plan upgrade removes the account-closure risk it mainly guards against). CloudWatch alarms + auto-recover. Route 53 health check. DLM snapshots. Privacy notice (EN/JP), `/api/me/export`, `DELETE /api/me` + UI. Security checklist pass (SG, headers, cookie flags, `pg_hba`) | **Accounts launch:** open to all friends (<50) with sync, kanji only |
+| **5. Kana stage** | Weeks 7–8 | 16 (+6–8 if KanjiVG) | 2-hour animCJK spike first (see "Kana stage: data approach"). `extract_kana.py`, `data.js` kana levels/INFO/SIMILAR/92 words (~8 h, the biggest chunk), level chips + romaji in EN mode, Credits page. Kana progress syncs with no backend change, because it is just more characters in the same snapshot. Phone tests on iOS Safari + Android Chrome | **v1 (end of week 8):** every success criterion in the brief met |
+| **6. Buffer / polish** | Week 9 | 8–10 | Bugs from beta, in-app-browser warning (LINE/Instagram), docs (`RUNBOOK.md`: restore, resize, rotate secrets) | Done |
 | **Later (optional learning)** | Months 3–4 | 15–30 | Import resources into **Terraform** or **CDK in Python** (`aws-cdk-lib`), Postgres stats views / `pg_stat_statements`, 1-yr Compute Savings Plan or reserved instance, IPv6-only origin to drop the public IPv4 charge (*verify CloudFront IPv6-origin and SSM IPv6 endpoint support first*), unlock 9級, optional eu-central-1 move if usage shifts | none required |
 
-**Totals:** MVP ≈ 24 h (2 weeks). v1 ≈ 92–102 h (≈ 8 weeks). Fits the 1–2 month window only if Phase 1 isn't slowed by KanjiVG *and* Phase 2's learning curve stays near estimate. Phase 5 is the slack.
+**Totals:** v1 ≈ 94–104 h (≈ 8–9 weeks at 12 h/week), about the same as before the reorder. Infrastructure first means friends see nothing new until the accounts launch (≈ week 6–7), and kana arrive last. The 2-hour kana spike can be done any time earlier as a side task; doing it in week 1 removes the plan's biggest data unknown before it can threaten v1. Phase 6 is the slack, and v1 lands at the edge of the brief's "1–2 months".
 
 ---
 
@@ -205,7 +206,7 @@ Solo developer + Claude Code.
 | Skill | Status | Where it's learned in this plan |
 |---|---|---|
 | Python, FastAPI-style web APIs, pytest | **existing** | Phase 3. This is the comfortable part |
-| Vanilla JS in the existing SPA | existing (the app was built with Claude Code) | Phases 1, 3 |
+| Vanilla JS in the existing SPA | existing (the app was built with Claude Code) | Phases 3, 5 |
 | Node.js | **not needed** beyond `npm ci && npm run build` and the existing `copy-strokes.mjs` (+10 lines) | n/a |
 | Linux admin (systemd, apt, swap, journald, ufw-free SG thinking) | new | Phase 2, ~6 h learning |
 | EC2 (AMI, instance profile, SG, EIP, IMDSv2, status checks, resize) | **new, learning goal** | Phase 2 |
@@ -322,7 +323,7 @@ Region **ap-northeast-1** unless stated. Prices are **assumptions to verify** wi
 
 ## Main risks and unknowns
 
-1. **Learning curve blows the schedule.** Linux, EC2, Postgres, Caddy, CloudFront origins and cookies are all new at once (~40 h of Phases 2–4 are partly learning). *Mitigation:* kana ships first and independently in week 2, so the "speed to launch" win is banked. Phase 5 is slack. Terraform/CDK is explicitly deferred.
+1. **Learning curve blows the schedule.** Linux, EC2, Postgres, Caddy, CloudFront origins and cookies are all new at once (~40 h of Phases 2–4 are partly learning). *Mitigation:* Phase 6 is slack. Because infrastructure comes first, nothing new is visible to friends until week 6–7; if the schedule slips, the kana stage (Phase 5) is what moves past two months. Terraform/CDK is explicitly deferred.
 2. **CloudFront `/api/*` plumbing gotchas.** Cookies are dropped if the wrong origin-request policy is chosen. `Host` header mismatch breaks Caddy's cert (use `AllViewerExceptHostHeader`). 4xx/5xx error caching (set error-caching TTL 0 for `/api/*`). Default 30 s origin timeout. *Mitigation:* test in Phase 2 before any auth code exists.
 3. **Origin exposure.** The EIP is public and ports 80/443 are open to the world so Let's Encrypt HTTP-01/TLS-ALPN-01 works. *Mitigation:* Caddy returns 403 without the `X-Origin-Verify` secret header. Later, restrict the SG to the CloudFront managed prefix list `com.amazonaws.global.cloudfront.origin-facing` and switch Caddy to DNS-01 via the Route 53 plugin (custom `xcaddy` build).
 4. **Single box, single AZ.** Instance or AZ failure means downtime. Acceptable under "moderate" risk tolerance: the app keeps working offline from localStorage and syncs later. RPO ≤ 24 h, RTO ~45 min (rehearsed).
@@ -343,7 +344,7 @@ Region **ap-northeast-1** unless stated. Prices are **assumptions to verify** wi
 - **Managed database guarantees:** no RDS automated point-in-time recovery, Multi-AZ or managed minor upgrades. You trade them for learning Postgres hands-on and saving ~$15–25/month vs RDS/Aurora.
 - **High availability:** one instance, one AZ. Hours-long outages are possible, for example during a weekend while the developer is away.
 - **Lowest possible running cost:** a Lambda + API Gateway + scale-to-zero design could run for ~$1–5/month. This plan pays ~$16 for an always-on box (incl. $3.65 for the IPv4 address) because owning the box is the point.
-- **Fastest path to accounts:** an Amplify/Cognito plan could have sign-in working in ~3 weeks. Here accounts arrive in week 6. Only the kana stage is fast.
+- **Fastest path to accounts:** an Amplify/Cognito plan could have sign-in working in ~3 weeks. Here accounts arrive in week 6–7 and the kana stage comes last (week 8). Nothing new ships early.
 - **Infrastructure as code from day one:** the console + `bootstrap.sh` is quicker to learn but drifts. A rebuild relies on the runbook until Terraform/CDK lands (optional, later).
 - **Fine-grained sync:** no event log, CRDTs or per-field timestamps. Whole-snapshot merges can lose a few XP in rare offline races.
 - **Offline-first PWA polish:** no service worker or install prompt in this plan. The app already works offline-ish from localStorage once loaded.
