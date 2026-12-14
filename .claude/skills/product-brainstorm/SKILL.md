@@ -5,7 +5,7 @@ description: Brainstorm a product idea end to end. Asks clarifying questions abo
 
 # Product Brainstorm
 
-This skill takes a rough product idea through five stages. Each stage uses the model that suits it:
+This skill takes a rough product idea through five stages, plus an optional sixth that publishes the chosen plan to Linear. Each stage uses the model that suits it:
 
 | Stage | Who | Output |
 |---|---|---|
@@ -14,6 +14,7 @@ This skill takes a rough product idea through five stages. Each stage uses the m
 | 3. Look up prices | 1 **Sonnet** subagent per plan, in parallel | `pricing-1.md`, `pricing-2.md`, … |
 | 4. Evaluate the plans | 1 **Fable** subagent (full mode) or **Opus** subagent (lite mode) | `analysis.md` |
 | 5. Write the final report | 1 **Sonnet** subagent | `report.md` |
+| 6. Publish to Linear (optional, after the user picks a plan) | You | a Linear project, milestones and issues |
 
 The stages hand work to each other through files, not through your memory of them. That way each subagent gets the full text, nothing gets lost in a summary, and the user keeps every intermediate result.
 
@@ -190,4 +191,24 @@ Read `report.md` and give the user:
 - Which mode ran and which model did the evaluation
 - The paths to `report.md` and the workspace folder
 
-Offer next steps: go deeper on one plan, rerun in full mode if this was lite (only stages 4–5 need to run again), adjust a constraint and run stages 2–5 again, or turn the chosen plan into a task breakdown.
+Offer next steps: go deeper on one plan, rerun in full mode if this was lite (only stages 4–5 need to run again), adjust a constraint and run stages 2–5 again, or publish the chosen plan to Linear (stage 6).
+
+## Stage 6: Publish the chosen plan to Linear (only when the user asks)
+
+Linear is the project tracker, so the plan's phases become milestones and its tasks become issues. Do this once the user has chosen a plan, not for every plan.
+
+1. Load the tools with `ToolSearch` (`select:mcp__linear__list_teams,mcp__linear__list_projects,mcp__linear__save_project,mcp__linear__list_milestones,mcp__linear__save_milestone,mcp__linear__list_issues,mcp__linear__save_issue,mcp__linear__whoami`). If Linear isn't connected, tell the user and stop.
+2. Ask (`AskUserQuestion`) only what you can't tell: which team, and the time they have per week (to set milestone dates). Don't ask about things already in the brief.
+3. Check `list_projects` and `list_issues` first so you don't create duplicates. Reuse an empty project if one exists.
+4. **Project:** `save_project` with a short summary and a description of goal, stack, schedule, how reviews work and the main risks. Add links with `links`: the repo, the chosen plan, `report.md`, `brief.md`. Use GitHub URLs of the form `https://github.com/<owner>/<repo>/blob/<default>/<path>`, and check with `git ls-tree origin/<default> <path>` that the files are pushed. If they aren't, tell the user and offer to push first.
+5. **Milestones:** one per phase of the plan, in order, named `M<n> <phase name>`, each with the plan's milestone as its "Done when" and a link to the plan section. Set target dates from the plan's hours and the user's weekly time, scheduled at about 90% of their maximum. Say that the dates are a first guess to revisit after a few issues are done.
+6. **Issues:** break each phase into tasks of 1–6 hours, each one a single PR where it can be. Create them with `save_issue` (team, project, milestone, assignee `me` if the user is the only developer). Use this description shape:
+   - First line: a link to the plan section it comes from
+   - One or two sentences on what it is and why
+   - `**Done when**` as a short bullet list. Each item must be checkable. This is the Definition of Done that `ship-feature` uses
+   - `**Review:**` the architecture element it touches (C4 container or component, if the project keeps a C4 model) and the end-to-end test that proves it, or "none" with a reason
+7. **Estimates:** call `save_issue` with `estimate` using the points scale 1/2/3/5/8 (XS/S/M/L/XL), as relative sizes. Test one issue first; if the team's estimate scale rejects the value, ask the user which scale to use. Don't put hours in the field.
+8. Mark optional or droppable work with low priority and say so in its description, and mark risk spikes high priority and say they can be pulled forward.
+9. Don't put names, emails, account IDs or secrets in Linear issues. Use placeholders such as `kbh.<domain>`.
+
+Finish by giving the user the project link, the milestone table (name, hours, target date) and the assumptions that affect dates. Tell them `ship-feature` can take any of these issues from here, for example "ship MIS-12".
