@@ -1,0 +1,117 @@
+{
+  "system": {
+    "id": "kanji-by-hand",
+    "name": "Kanji by Hand",
+    "desc": "Phone-first web app for practising handwritten kanji by Kanji Kentei level."
+  },
+  "people": [
+    {
+      "id": "learner",
+      "name": "Learner",
+      "desc": "Practises writing kanji on a phone or laptop."
+    }
+  ],
+  "app": {
+    "dir": "kanji-app",
+    "entry": "src/main.js"
+  },
+  "tooling": [
+    {
+      "id": "architecture",
+      "name": "Architecture tooling",
+      "tech": "Node.js, no dependencies",
+      "dir": "architecture",
+      "ext": [
+        ".mjs",
+        ".cjs",
+        ".js"
+      ],
+      "skip": [
+        "out",
+        "test"
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "from": "learner",
+      "to": "spa",
+      "label": "Practises kanji with"
+    }
+  ],
+  "overrides": {
+    "spa": {
+      "desc": "Runs entirely in the browser. Teaches stroke order, runs the memory test and keeps progress."
+    },
+    "storage": {
+      "name": "Browser storage",
+      "desc": "Keeps XP, streak, daily set and the review list on the device."
+    },
+    "static-strokes": {
+      "name": "Stroke data files",
+      "desc": "One JSON file per kanji with outlines and stroke medians, served next to the app."
+    },
+    "build": {
+      "name": "Build pipeline",
+      "desc": "npm scripts and Vite turn the sources and stroke data into a static site."
+    },
+    "ci": {
+      "name": "CI/CD workflows",
+      "desc": "GitHub Actions workflows that build, publish and document the app."
+    },
+    "npm": {
+      "desc": "Source of the build tool, the confetti library and the stroke data package."
+    },
+    "github-pages": {
+      "desc": "Hosts the static build."
+    },
+    "spa/state": {
+      "desc": "Progress, daily set and settings, persisted in localStorage."
+    },
+    "spa/stroke-data": {
+      "desc": "Loads a kanji's stroke JSON and turns it into SVG diagrams."
+    },
+    "spa/rendering": {
+      "desc": "Draws the home, practice and level screens and the trace box."
+    },
+    "spa/memory-test": {
+      "desc": "Builds the daily quiz from sentences with one kanji blanked out."
+    },
+    "spa/multiple-choice": {
+      "desc": "Choose-the-kanji screen with look-alike options."
+    },
+    "spa/handwriting": {
+      "desc": "Write-from-memory screen with an answer check."
+    },
+    "spa/daily-memory-test": {
+      "desc": "Controller for the two-part daily test and its results."
+    },
+    "spa/review-memory-check": {
+      "desc": "Choose then write check that clears a missed kanji."
+    },
+    "spa/review-stage": {
+      "desc": "Lists missed kanji and starts their review steps."
+    },
+    "spa/events": {
+      "desc": "Delegated click handling and the confirm dialog."
+    },
+    "spa/data": {
+      "desc": "Hard-coded levels, kanji info, sentences, look-alikes and UI text."
+    },
+    "api": {
+      "desc": "Python backend: Google sign-in, sessions and progress sync."
+    },
+    "database": {
+      "name": "Database"
+    },
+    "cdn": {
+      "desc": "Serves the app from the site bucket and forwards /api/* to the server."
+    },
+    "proxy": {
+      "desc": "Caddy on the EC2 box: TLS and the origin-secret check, then uvicorn."
+    },
+    "ops": {
+      "desc": "bootstrap.sh and deploy.sh: provision the EC2 box and release new versions."
+    }
+  }
+}
