@@ -342,6 +342,7 @@ export function extract(root, config) {
     skipDirs: [appDir, '.github', ...(config.tooling || []).map((t) => t.dir)]
   });
 
+  for (const x of config.externals || []) add({ id: x.id, type: 'external', name: x.name, tech: x.tech || '', desc: x.desc || '', parent: null });
   for (const r of config.relations || []) rel(r.from, r.to, r.label);
 
   const ids = new Set(elements.map((e) => e.id));

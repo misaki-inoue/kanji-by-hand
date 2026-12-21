@@ -37,6 +37,16 @@
       "from": "learner",
       "to": "spa",
       "label": "Practises kanji with"
+    },
+    {
+      "from": "dns",
+      "to": "cdn",
+      "label": "Points kbh.<domain> to"
+    },
+    {
+      "from": "learner",
+      "to": "dns",
+      "label": "Looks up the site name in"
     }
   ],
   "overrides": {
@@ -113,5 +123,13 @@
     "ops": {
       "desc": "bootstrap.sh and deploy.sh: provision the EC2 box and release new versions."
     }
-  }
+  },
+  "externals": [
+    {
+      "id": "dns",
+      "name": "DNS / Route 53",
+      "tech": "Amazon Route 53",
+      "desc": "Holds the domain and its DNS records, including the certificate validation record."
+    }
+  ]
 }

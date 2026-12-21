@@ -98,6 +98,23 @@ test('no backend code means no backend boxes', () => {
   }
 });
 
+test('adds external elements declared in the config and links them', () => {
+  const root = fixture();
+  const cfg = {
+    ...config,
+    externals: [{ id: 'dns', name: 'DNS / Route 53', tech: 'Amazon Route 53', desc: 'Holds the domain records.' }],
+    relations: [...config.relations, { from: 'dns', to: 'cdn', label: 'Points the site name to' }, { from: 'user', to: 'missing', label: 'Dropped' }]
+  };
+  const { elements, rels } = extract(root, cfg);
+  const dns = elements.find((e) => e.id === 'dns');
+  assert.equal(dns.type, 'external');
+  assert.equal(dns.name, 'DNS / Route 53');
+  const keys = rels.map((r) => r.key);
+  assert.ok(keys.includes('dns>cdn'));
+  assert.ok(!keys.includes('user>missing'));
+  rmSync(root, { recursive: true, force: true });
+});
+
 test('finds the site bucket when the workflow takes its name from a variable', () => {
   const root = fixture({
     '.github/workflows/site.yml': 'name: Site\non:\n  push:\njobs:\n  site:\n    runs-on: x\n    steps:\n      - run: aws s3 sync dist "s3://${{ vars.SITE_BUCKET }}" --delete\n      - run: aws cloudfront create-invalidation --paths /index.html\n'
