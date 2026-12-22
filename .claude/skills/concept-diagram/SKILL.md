@@ -30,7 +30,7 @@ When called directly, say in one line that the diagram is being drawn in the bac
 
 ## Step 1: Opus plans
 
-Call the Agent tool with `subagent_type: "general-purpose"`, `model: "opus"` and `run_in_background: true`. Then end your turn. Don't wait, poll, or guess the result. Step 2 starts when the completion notification arrives. If the user asks something else meanwhile, answer it as usual. If they change the content or correct the text while an agent is running, send the change to the Opus agent with `SendMessage` and draw only from the revised spec. If they cancel the diagram, stop the running agent and don't start the next step.
+Call the Agent tool with `subagent_type: "general-purpose"`, `model: "opus"` and `run_in_background: true`. Then end your turn. Don't wait, poll, or guess the result. Step 2 starts when the completion notification arrives. If the user asks something else meanwhile, answer it as usual. If they change the content or correct the text while an agent is running, send the change to the Opus agent with `SendMessage` and draw only from the revised spec. Ignore a drawing made from an older spec. If they cancel the diagram, stop the running agent and don't start the next step.
 
 The agent starts with no context, so the prompt must be self-contained: the concept, the explanation text the diagram has to match, the terms a beginner won't know, any user requests (fewer words, a file name), and the path of this SKILL.md with the instruction "Read the Style and Rules sections and plan to them". It must write no files and run no commands that change anything.
 
