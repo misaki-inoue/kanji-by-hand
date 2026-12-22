@@ -26,7 +26,7 @@ Open http://localhost:5173 (use your browser's phone emulation), or open the "Ne
 
 ## Architecture model (C4)
 
-A GitHub workflow turns the code into a C4 model so a pull request can be reviewed as a diagram instead of file by file. The generator is plain Node.js with no dependencies (`architecture/`), so it runs in under a second and needs no install, browser or Java, on macOS 12 or in CI.
+A GitHub workflow turns the code into a C4 model so a pull request can be reviewed as a diagram instead of file by file. The generator is plain Node.js with nothing to install (`architecture/`), so it runs in under a second and needs no browser or Java, on macOS 12 or in CI. Diagrams are laid out with dagre, the layout engine Mermaid uses, which is vendored as one file in `architecture/vendor/`. Each view is tried top to bottom and left to right, and the one with fewer crossings and bends that fits the screen better is kept.
 
 - **Highlights:** every pull request is compared with its base. New, changed, removed and "edited inside" components and relationships are colored and badged, and the PR gets a sticky comment with a change table and a Mermaid diagram of what moved.
 - **Static viewer per layer:** `context`, `containers` and one `components-<container>` page each, as HTML and SVG, linked to each other.

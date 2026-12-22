@@ -1,7 +1,12 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.C4Render = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) {
+    var fs = require('fs');
+    var path = require('path');
+    var vm = require('vm');
+    var src = fs.readFileSync(path.join(__dirname, 'vendor', 'dagre.min.js'), 'utf8');
+    module.exports = factory(vm.runInThisContext('(function () {' + src + '\nreturn dagre;\n})()'));
+  } else root.C4Render = factory(null);
+})(typeof self !== 'undefined' ? self : this, function (dagre) {
   'use strict';
 
   var FONT = '-apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif';
@@ -20,8 +25,6 @@
     lib: ['#d9e0e8', '#1f2d3d']
   };
   var KIND = { person: 'Person', system: 'Software System', external: 'External System', container: 'Container', component: 'Component' };
-  var GAPX = 88;
-  var GAPY = 120;
   var PAD = 34;
   var HEAD = 34;
   var MARGIN = 36;
@@ -127,68 +130,7 @@
     return { w: w, h: Math.max(h, 76), nameLines: nameLines, techLine: techLine, descLines: descLines };
   }
 
-  function chunk(arr, n) {
-    var out = [];
-    for (var i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
-    return out;
-  }
-
-  function layers(ids, edges) {
-    var adj = {};
-    ids.forEach(function (id) {
-      adj[id] = [];
-    });
-    edges.forEach(function (e) {
-      if (adj[e.a] && adj[e.b] && e.a !== e.b) adj[e.a].push(e.b);
-    });
-    var indeg = {};
-    ids.forEach(function (id) {
-      indeg[id] = 0;
-    });
-    ids.forEach(function (id) {
-      adj[id].forEach(function (b) {
-        indeg[b]++;
-      });
-    });
-    var order = ids.filter(function (id) {
-      return indeg[id] === 0;
-    }).concat(ids.filter(function (id) {
-      return indeg[id] !== 0;
-    }));
-    var state = {};
-    var back = {};
-    function dfs(u) {
-      state[u] = 1;
-      adj[u].forEach(function (v) {
-        if (state[v] === 1) back[u + '>' + v] = true;
-        else if (!state[v]) dfs(v);
-      });
-      state[u] = 2;
-    }
-    order.forEach(function (id) {
-      if (!state[id]) dfs(id);
-    });
-    var layer = {};
-    ids.forEach(function (id) {
-      layer[id] = 0;
-    });
-    for (var pass = 0; pass < ids.length; pass++) {
-      var changed = false;
-      ids.forEach(function (a) {
-        adj[a].forEach(function (b) {
-          if (back[a + '>' + b]) return;
-          if (layer[b] < layer[a] + 1) {
-            layer[b] = layer[a] + 1;
-            changed = true;
-          }
-        });
-      });
-      if (!changed) break;
-    }
-    return layer;
-  }
-
-  function buildView(model, viewId) {
+  function buildView(model, viewId, pre) {
     var ix = index(model);
     var views = viewList(model);
     var spec = views.filter(function (v) {
@@ -308,623 +250,351 @@
       if (viewId === 'context' || touched[e.id]) mk(e, false);
     });
 
-    var outsideNodes = nodes.filter(function (n) {
-      return !n.inside;
+    var notes = hubNotes.length ? 'Calls into ' + hubNotes.join(', ') + ' are not drawn unless they changed.' : '';
+    var view = { spec: spec, id: spec.id, title: spec.title, subtitle: spec.subtitle, level: spec.level, nodes: nodes, nodeById: nodeById, edges: edges, boundary: null, notes: notes, width: 0, height: 0 };
+    if (pre) applyLayout(view, pre, boundaryOwner);
+    else applyLayout(view, bestLayout(nodes, edges, boundaryOwner, notes), boundaryOwner);
+    return view;
+  }
+
+  function labelText(e) {
+    var text = e.label.length > 38 ? e.label.slice(0, 37) + '…' : e.label;
+    var st = e.change && STATUS[e.change];
+    if (st) text = (e.change === 'added' ? '+ ' : e.change === 'removed' ? '− ' : '~ ') + text;
+    return text;
+  }
+
+  function bestLayout(nodes, edges, boundaryOwner, notes) {
+    if (!dagre) throw new Error('C4Render: no precomputed layout and dagre is not loaded');
+    var best = null;
+    ['TB', 'LR'].forEach(function (dir) {
+      var L = computeLayout(nodes, edges, boundaryOwner, notes, dir, false);
+      if (!separated(L, nodes, dir)) L = computeLayout(nodes, edges, boundaryOwner, notes, dir, true);
+      L.score = layoutScore(L, nodes);
+      if (!best || L.score < best.score) best = L;
     });
-    var topOut = [];
-    var botOut = [];
-    outsideNodes.forEach(function (n) {
-      var fromInside = false;
-      var toInside = false;
-      edges.forEach(function (e) {
-        if (e.a === n.id && nodeById[e.b] && nodeById[e.b].inside) toInside = true;
-        if (e.b === n.id && nodeById[e.a] && nodeById[e.a].inside) fromInside = true;
-      });
-      if (!insideEls.length) {
-        if (n.el.type === 'person') topOut.push(n);
-        else if (n.el.type === 'system') topOut.push(n);
-        else botOut.push(n);
-      } else if (n.el.type === 'person' || (toInside && !fromInside)) topOut.push(n);
-      else botOut.push(n);
+    return best;
+  }
+
+  function separated(L, nodes, dir) {
+    var lr = dir === 'LR';
+    var lo = Infinity;
+    var hi = -Infinity;
+    nodes.forEach(function (n) {
+      if (!n.inside) return;
+      var p = L.n[n.id];
+      lo = Math.min(lo, lr ? p[0] : p[1]);
+      hi = Math.max(hi, lr ? p[0] + n.w : p[1] + n.h);
     });
-    if (!insideEls.length) {
-      var sysNode = topOut.filter(function (n) {
-        return n.el.type === 'system';
-      })[0];
-      if (sysNode) {
-        topOut = topOut.filter(function (n) {
-          return n !== sysNode;
-        });
-        var mid = sysNode;
-        var rows0 = [];
-        if (topOut.length) rows0.push(chunk(topOut, 4)[0] && topOut);
-        rows0 = [topOut, [mid], botOut].filter(function (r) {
-          return r.length;
-        });
-        return finish(spec, rows0.map(function (r) {
-          return chunk(r, 4);
-        }).reduce(function (a, b) {
-          return a.concat(b);
-        }, []), null, null, edges, nodes, nodeById, ix, model);
+    if (lo === Infinity) return true;
+    return nodes.every(function (n) {
+      if (n.inside) return true;
+      var p = L.n[n.id];
+      var a = lr ? p[0] : p[1];
+      var b = lr ? p[0] + n.w : p[1] + n.h;
+      return b + PAD + 8 <= lo || a - PAD - HEAD >= hi;
+    });
+  }
+
+  function layoutScore(L, nodes) {
+    var segs = L.e.map(function (e) {
+      return e.p;
+    });
+    function cross(a, b, c, d) {
+      function o(p, q, r) {
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+      }
+      return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+    }
+    var crossings = 0;
+    for (var i = 0; i < segs.length; i++) {
+      for (var j = i + 1; j < segs.length; j++) {
+        for (var s = 1; s < segs[i].length; s++) {
+          for (var t = 1; t < segs[j].length; t++) {
+            if (cross(segs[i][s - 1], segs[i][s], segs[j][t - 1], segs[j][t])) crossings++;
+          }
+        }
       }
     }
+    var bends = 0;
+    segs.forEach(function (p) {
+      for (var k = 2; k < p.length; k++) {
+        var a1 = Math.atan2(p[k - 1][1] - p[k - 2][1], p[k - 1][0] - p[k - 2][0]);
+        var a2 = Math.atan2(p[k][1] - p[k - 1][1], p[k][0] - p[k - 1][0]);
+        var da = Math.abs(a1 - a2);
+        if (da > Math.PI) da = 2 * Math.PI - da;
+        bends += da;
+      }
+    });
+    var fit = Math.min(1, 1100 / L.w, 760 / L.h);
+    L.stats = { crossings: crossings, bends: Math.round(bends * 10) / 10, fit: Math.round(fit * 100) / 100 };
+    return crossings * 4 + bends * 2 + (1 - fit) * 60;
+  }
 
-    var inNodes = nodes.filter(function (n) {
+  function computeLayout(nodes, edges, boundaryOwner, notes, dir, bands) {
+    var lr = dir === 'LR';
+    var g = new dagre.graphlib.Graph({ multigraph: true });
+    g.setGraph({ rankdir: dir, nodesep: lr ? 28 : 48, ranksep: lr ? 64 : 56, edgesep: lr ? 12 : 20, marginx: 0, marginy: 0 });
+    nodes.forEach(function (n) {
+      g.setNode(n.id, { width: n.w, height: n.h });
+    });
+    edges.forEach(function (e, i) {
+      g.setEdge(e.a, e.b, { width: Math.ceil(textW(labelText(e), 11) + 12), height: 18, labelpos: 'c' }, 'e' + i);
+    });
+    var inside = nodes.filter(function (n) {
       return n.inside;
     });
-    var ids = inNodes.map(function (n) {
-      return n.id;
-    });
-    var layer = layers(ids, allEdges);
-    var maxL = 0;
-    ids.forEach(function (id) {
-      if (layer[id] > maxL) maxL = layer[id];
-    });
-    var pos = {};
-    var rows = [];
-    for (var L = 0; L <= maxL; L++) {
-      var list = inNodes.filter(function (n) {
-        return layer[n.id] === L;
+    if (bands && boundaryOwner && inside.length) {
+      var hasIn = {};
+      var hasOut = {};
+      var toIn = {};
+      var fromIn = {};
+      var isIn = {};
+      inside.forEach(function (n) {
+        isIn[n.id] = true;
       });
-      if (!list.length) continue;
-      list.forEach(function (n, i) {
-        var sum = 0;
-        var cnt = 0;
-        allEdges.forEach(function (e) {
-          var other = e.b === n.id ? e.a : e.a === n.id ? e.b : null;
-          if (other && pos[other] !== undefined && layer[other] < L) {
-            sum += pos[other];
-            cnt++;
-          }
-        });
-        n.bary = cnt ? sum / cnt : i;
-      });
-      list.sort(function (p, q) {
-        return p.bary - q.bary;
-      });
-      list.forEach(function (n, i) {
-        pos[n.id] = i;
-      });
-      chunk(list, 4).forEach(function (c) {
-        rows.push(c);
-      });
-    }
-    var topRows = topOut.length ? chunk(topOut, 4) : [];
-    var botRows = botOut.length ? chunk(botOut, 4) : [];
-    var v = finish(spec, topRows, rows, botRows, edges, nodes, nodeById, ix, model, boundaryOwner);
-    v.notes = hubNotes.length ? 'Calls into ' + hubNotes.join(', ') + ' are not drawn unless they changed.' : '';
-    return v;
-  }
-
-  function finish(spec, topRows, midRows, botRows, edges, nodes, nodeById, ix, model, boundaryOwner) {
-    var allRows;
-    var simple = midRows === null;
-    if (simple) {
-      allRows = topRows;
-      topRows = allRows;
-      midRows = [];
-      botRows = [];
-    }
-    function rowH(r) {
-      return r.reduce(function (m, n) {
-        return Math.max(m, n.h);
-      }, 0);
-    }
-    var C = 1;
-    var colW = 0;
-    topRows.concat(midRows, botRows).forEach(function (r) {
-      C = Math.max(C, r.length);
-      r.forEach(function (n) {
-        colW = Math.max(colW, n.w);
-      });
-    });
-    var x0 = MARGIN + PAD;
-    function colX(c) {
-      return x0 + c * (colW + GAPX);
-    }
-    var gridMid = x0 + (C * colW + (C - 1) * GAPX) / 2;
-    var nbrs = {};
-    edges.forEach(function (e) {
-      (nbrs[e.a] = nbrs[e.a] || []).push(e.b);
-      (nbrs[e.b] = nbrs[e.b] || []).push(e.a);
-    });
-    var placedX = {};
-    function assign(r) {
-      r.forEach(function (n, i) {
-        var sum = 0;
-        var cnt = 0;
-        (nbrs[n.id] || []).forEach(function (o) {
-          if (placedX[o] !== undefined) {
-            sum += placedX[o];
-            cnt++;
-          }
-        });
-        n.ideal = cnt ? sum / cnt : gridMid + (i - (r.length - 1) / 2) * (colW + GAPX);
-      });
-      r.sort(function (p, q) {
-        return p.ideal - q.ideal;
-      });
-      var m = r.length;
-      var best = [];
-      var cost = [];
-      for (var i = 0; i < m; i++) {
-        cost.push([]);
-        best.push([]);
-        for (var c = 0; c < C; c++) {
-          var own = Math.abs(colX(c) + colW / 2 - r[i].ideal);
-          if (c < i || C - c < m - i) {
-            cost[i].push(Infinity);
-            best[i].push(-1);
-            continue;
-          }
-          if (i === 0) {
-            cost[i].push(own);
-            best[i].push(-1);
-            continue;
-          }
-          var bv = Infinity;
-          var bc = -1;
-          for (var pc = 0; pc < c; pc++) {
-            if (cost[i - 1][pc] < bv) {
-              bv = cost[i - 1][pc];
-              bc = pc;
-            }
-          }
-          cost[i].push(bv + own);
-          best[i].push(bc);
+      edges.forEach(function (e) {
+        if (isIn[e.a] && isIn[e.b]) {
+          hasOut[e.a] = true;
+          hasIn[e.b] = true;
         }
-      }
-      var cc = 0;
-      for (var k = 1; k < C; k++) if (cost[m - 1][k] < cost[m - 1][cc]) cc = k;
-      for (var j = m - 1; j >= 0; j--) {
-        r[j].gcol = cc;
-        placedX[r[j].id] = colX(cc) + colW / 2;
-        cc = best[j][cc];
-      }
-    }
-    midRows.forEach(assign);
-    topRows.concat(botRows).forEach(assign);
-    var minXe = Infinity;
-    var maxXe = -Infinity;
-    var maxYe = 0;
-    var extra = {};
-    var y, lastBottom, rowMeta, boundary;
-    function place(rows, gap) {
-      rows.forEach(function (r) {
-        var h = rowH(r);
-        r.forEach(function (n, i) {
-          n.x = colX(n.gcol) + (colW - n.w) / 2;
-          n.y = y + (h - n.h) / 2;
-          n.row = r;
-          n.col = i;
-          n.ri = rowMeta.length;
+        if (!isIn[e.a] && isIn[e.b]) toIn[e.a] = true;
+        if (isIn[e.a] && !isIn[e.b]) fromIn[e.b] = true;
+      });
+      var roots = inside.filter(function (n) {
+        return !hasIn[n.id];
+      });
+      var sinks = inside.filter(function (n) {
+        return !hasOut[n.id];
+      });
+      if (!roots.length) roots = inside;
+      if (!sinks.length) sinks = inside;
+      nodes.forEach(function (n) {
+        if (n.inside) return;
+        var top = n.el.type === 'person' || (toIn[n.id] && !fromIn[n.id]);
+        n.band = top ? 'top' : 'bottom';
+        (top ? roots : sinks).forEach(function (m, j) {
+          if (top) g.setEdge(n.id, m.id, { minlen: 1, weight: 0, width: 0, height: 0 }, 'band' + j);
+          else g.setEdge(m.id, n.id, { minlen: 1, weight: 0, width: 0, height: 0 }, 'band' + j);
         });
-        rowMeta.push({ top: y, bottom: y + h, nodes: r });
-        lastBottom = y + h;
-        y += h + gap + (extra[rowMeta.length - 1] || 0);
       });
     }
-    for (var pass = 0; pass < 3; pass++) {
-      y = TOP;
-      lastBottom = TOP;
-      rowMeta = [];
-      boundary = null;
-      place(topRows, GAPY);
-      if (midRows.length) {
-        var startY = topRows.length ? y - 40 : y;
-        y = startY + HEAD + 24;
-        place(midRows, GAPY - 20);
-        var endY = lastBottom + PAD;
-        var minX = Infinity;
-        var maxX = -Infinity;
-        midRows.forEach(function (r) {
-          r.forEach(function (n) {
-            minX = Math.min(minX, n.x);
-            maxX = Math.max(maxX, n.x + n.w);
+    dagre.layout(g);
+    var minX = Infinity;
+    var minY = Infinity;
+    var maxX = -Infinity;
+    var maxY = -Infinity;
+    function grow(x1, y1, x2, y2) {
+      minX = Math.min(minX, x1);
+      minY = Math.min(minY, y1);
+      maxX = Math.max(maxX, x2);
+      maxY = Math.max(maxY, y2);
+    }
+    var pos = {};
+    nodes.forEach(function (n) {
+      var d = g.node(n.id);
+      pos[n.id] = [d.x - n.w / 2, d.y - n.h / 2];
+      grow(d.x - n.w / 2, d.y - n.h / 2 - 10, d.x + n.w / 2 + 6, d.y + n.h / 2 + 10);
+    });
+    var used = {};
+    var byId = {};
+    nodes.forEach(function (n) {
+      byId[n.id] = n;
+    });
+    function port(id, toward, isEnd) {
+      var n = byId[id];
+      var x = pos[id][0];
+      var y = pos[id][1];
+      var side = lr ? (toward[0] > x + n.w ? 'b' : toward[0] < x ? 't' : null) : toward[1] > y + n.h ? 'b' : toward[1] < y ? 't' : null;
+      if (!side) return null;
+      var lo = lr ? y + 12 : x + 18;
+      var hi = lr ? y + n.h - 12 : x + n.w - 18;
+      if (side === 'b' && hasBelow(n.el)) hi = lr ? y + n.h - 26 : x + n.w - 100;
+      var px = Math.max(lo, Math.min(hi, toward[lr ? 1 : 0]));
+      var key = id + side;
+      var list = (used[key] = used[key] || []);
+      for (var k = 0; k < 12 && list.some(function (u) {
+        return Math.abs(u - px) < 14;
+      }); k++) {
+        var c = px + (k % 2 ? -1 : 1) * 16 * Math.ceil((k + 1) / 2);
+        if (c >= lo && c <= hi) px = c;
+      }
+      list.push(px);
+      var py = lr ? (side === 'b' ? x + n.w : x) : side === 'b' ? y + n.h : y;
+      var stub = side === 'b' ? py + 16 : py - 16;
+      var a = lr ? [py, px] : [px, py];
+      var s2 = lr ? [stub, px] : [px, stub];
+      return isEnd ? [s2, a] : [a, s2];
+    }
+    var placedLabels = [];
+    var es = edges.map(function (e, i) {
+      var d = g.edge({ v: e.a, w: e.b, name: 'e' + i });
+      var pts = d.points.map(function (p) {
+        return [p.x, p.y];
+      });
+      if (pts.length >= 3) {
+        var s = port(e.a, pts[1], false);
+        var t = port(e.b, pts[pts.length - 2], true);
+        var mid = pts.slice(1, pts.length - 1);
+        pts = (s || [pts[0]]).concat(mid, t || [pts[pts.length - 1]]);
+      }
+      pts.forEach(function (p) {
+        grow(p[0], p[1], p[0], p[1]);
+      });
+      var lp = labelSpot(pts, [d.x, d.y], d.width, placedLabels, nodes, pos);
+      grow(lp[0] - d.width / 2, lp[1] - d.height / 2, lp[0] + d.width / 2, lp[1] + d.height / 2);
+      return {
+        p: pts.map(function (p) {
+          return [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10];
+        }),
+        l: [Math.round(lp[0] * 10) / 10, Math.round(lp[1] * 10) / 10],
+        lw: d.width
+      };
+    });
+    var b = null;
+    var titleAt = 'bottom';
+    if (boundaryOwner && inside.length) {
+      var bx1 = Infinity;
+      var by1 = Infinity;
+      var bx2 = -Infinity;
+      var by2 = -Infinity;
+      inside.forEach(function (n) {
+        var p = pos[n.id];
+        bx1 = Math.min(bx1, p[0]);
+        by1 = Math.min(by1, p[1]);
+        bx2 = Math.max(bx2, p[0] + n.w);
+        by2 = Math.max(by2, p[1] + n.h);
+      });
+      var tw = textW(boundaryOwner.name + ' [' + KIND[boundaryOwner.type] + ']', 13) + 40;
+      var hits = function (rx, ry) {
+        var c = 0;
+        es.forEach(function (e) {
+          if (Math.abs(e.l[0] - (rx + tw / 2)) < (tw + e.lw) / 2 && Math.abs(e.l[1] - (ry + HEAD / 2)) < (HEAD + 18) / 2) c += 3;
+          e.p.forEach(function (q) {
+            if (q[0] > rx && q[0] < rx + tw && q[1] > ry && q[1] < ry + HEAD) c++;
           });
         });
-        boundary = { x: minX - PAD, y: startY, w: maxX - minX + PAD * 2, h: endY - startY, owner: boundaryOwner };
-        lastBottom = endY;
-        y = endY + 70 + (extra[rowMeta.length - 1] || 0);
-      }
-      place(botRows, GAPY);
-      var short = route(edges, nodeById, rowMeta, boundary);
-      var more = false;
-      Object.keys(short).forEach(function (k) {
-        if (short[k] > 1) {
-          extra[k] = (extra[k] || 0) + short[k];
-          more = true;
-        }
-      });
-      if (!more) break;
-    }
-
-    edges.forEach(function (e) {
-      minXe = Math.min(minXe, e.xmin);
-      maxXe = Math.max(maxXe, e.xmax);
-      maxYe = Math.max(maxYe, e.ymax);
-    });
-
-    var maxRight = maxXe;
-    var minLeft = minXe;
-    nodes.forEach(function (n) {
-      maxRight = Math.max(maxRight, n.x + n.w);
-      minLeft = Math.min(minLeft, n.x);
-    });
-    if (boundary) {
-      maxRight = Math.max(maxRight, boundary.x + boundary.w);
-      minLeft = Math.min(minLeft, boundary.x);
-    }
-    var shift = MARGIN - minLeft;
-    nodes.forEach(function (n) {
-      n.x += shift;
-    });
-    if (boundary) boundary.x += shift;
-    edges.forEach(function (e) {
-      e.pts = e.pts.map(function (p) {
-        return [p[0] + shift, p[1]];
-      });
-      e.lx += shift;
-      e.xmin += shift;
-      e.xmax += shift;
-    });
-    var width = maxRight + shift + MARGIN;
-    var height = Math.max(lastBottom, maxYe, boundary ? boundary.y + boundary.h : 0) + MARGIN;
-    return { spec: spec, id: spec.id, title: spec.title, subtitle: spec.subtitle, level: spec.level, nodes: nodes, nodeById: nodeById, edges: edges, boundary: boundary, width: Math.ceil(width), height: Math.ceil(height) };
-  }
-
-  function route(edges, nodeById, rows, boundary) {
-    var all = Object.keys(nodeById).map(function (k) {
-      return nodeById[k];
-    });
-    var R = rows.length;
-    var cuts = [];
-    if (boundary) {
-      cuts.push([boundary.y - 10, boundary.y + HEAD + 2]);
-      cuts.push([boundary.y + boundary.h - 10, boundary.y + boundary.h + 10]);
-    }
-    function chan(k) {
-      var a = k < 0 ? rows[0].top - 60 : rows[k].bottom;
-      var b = k >= R - 1 ? rows[R - 1].bottom + 70 : k < 0 ? rows[0].top : rows[k + 1].top;
-      var parts = [[a, b]];
-      cuts.forEach(function (c) {
-        var next = [];
-        parts.forEach(function (p) {
-          if (c[1] <= p[0] || c[0] >= p[1]) next.push(p);
-          else {
-            if (c[0] > p[0]) next.push([p[0], c[0]]);
-            if (c[1] < p[1]) next.push([c[1], p[1]]);
-          }
-        });
-        parts = next;
-      });
-      var best = parts[0] || [a, b];
-      parts.forEach(function (p) {
-        if (p[1] - p[0] > best[1] - best[0]) best = p;
-      });
-      return best;
-    }
-
-    var attach = {};
-    function slot(id, side) {
-      var k = id + ':' + side;
-      return (attach[k] = attach[k] || []);
-    }
-    edges.forEach(function (e) {
-      var A = nodeById[e.a];
-      var B = nodeById[e.b];
-      if (A.ri < B.ri) {
-        e.sa = 'bottom';
-        e.sb = 'top';
-      } else if (A.ri > B.ri) {
-        e.sa = 'top';
-        e.sb = 'bottom';
-      } else if (Math.abs(A.col - B.col) === 1) {
-        e.sa = A.col < B.col ? 'right' : 'left';
-        e.sb = A.col < B.col ? 'left' : 'right';
-      } else {
-        var side = A.ri === R - 1 && R > 1 ? 'top' : 'bottom';
-        e.sa = side;
-        e.sb = side;
-      }
-      slot(e.a, e.sa).push({ e: e, end: 'a' });
-      slot(e.b, e.sb).push({ e: e, end: 'b' });
-    });
-    Object.keys(attach).forEach(function (k) {
-      var i = k.lastIndexOf(':');
-      var id = k.slice(0, i);
-      var side = k.slice(i + 1);
-      var n = nodeById[id];
-      var list = attach[k];
-      var horizontal = side === 'top' || side === 'bottom';
-      list.sort(function (p, q) {
-        var po = nodeById[p.end === 'a' ? p.e.b : p.e.a];
-        var qo = nodeById[q.end === 'a' ? q.e.b : q.e.a];
-        var d = horizontal ? po.x + po.w / 2 - (qo.x + qo.w / 2) : po.y + po.h / 2 - (qo.y + qo.h / 2);
-        return d || (p.end === 'a' ? -1 : 1);
-      });
-      var inset = horizontal ? Math.min(n.w * 0.2, 40) : Math.min(n.h * 0.2, 14);
-      var insetEnd = side === 'bottom' && hasBelow(n.el) ? Math.min(n.w * 0.4, 96) : inset;
-      var span = (horizontal ? n.w : n.h) - inset - insetEnd;
-      list.forEach(function (item, j) {
-        var f = inset + span * ((j + 1) / (list.length + 1));
-        var pt = side === 'top' ? [n.x + f, n.y] : side === 'bottom' ? [n.x + f, n.y + n.h] : side === 'left' ? [n.x, n.y + f] : [n.x + n.w, n.y + f];
-        item.e[item.end === 'a' ? 'p0' : 'p3'] = pt;
-      });
-    });
-
-    edges.forEach(function (e) {
-      var A = nodeById[e.a];
-      var B = nodeById[e.b];
-      if (Math.abs(A.ri - B.ri) !== 1 || Math.abs(e.p0[0] - e.p3[0]) > 40) return;
-      var aOnly = attach[e.a + ':' + e.sa].length === 1;
-      var bOnly = attach[e.b + ':' + e.sb].length === 1;
-      if (bOnly && e.p0[0] > B.x + 20 && e.p0[0] < B.x + B.w - 20) e.p3 = [e.p0[0], e.p3[1]];
-      else if (aOnly && e.p3[0] > A.x + 20 && e.p3[0] < A.x + A.w - 20) e.p0 = [e.p3[0], e.p0[1]];
-    });
-    var vsegs = [];
-    function rowBlocks(ri) {
-      return rows[ri].nodes.map(function (n) {
-        return [n.x - 14, n.x + n.w + 14];
-      });
-    }
-    function pickLane(r1, r2, want, want2) {
-      var blocks = [];
-      var lo = Infinity;
-      var hi = -Infinity;
-      for (var r = r1; r <= r2; r++) {
-        rowBlocks(r).forEach(function (b) {
-          blocks.push(b);
-          lo = Math.min(lo, b[0]);
-          hi = Math.max(hi, b[1]);
-        });
-      }
-      function free(x) {
-        return !blocks.some(function (b) {
-          return x > b[0] && x < b[1];
-        });
-      }
-      function crowd(x) {
-        var c = 0;
-        vsegs.forEach(function (s) {
-          if (s.r2 >= r1 - 1 && s.r1 <= r2 + 1 && Math.abs(s.x - x) < 12) c++;
-        });
         return c;
-      }
-      var cands = [want, want2];
-      blocks.forEach(function (b) {
-        for (var k = 0; k < 6; k++) {
-          cands.push(b[0] - 2 - k * 12);
-          cands.push(b[1] + 2 + k * 12);
-        }
-      });
-      var best = null;
-      cands.forEach(function (x) {
-        if (!free(x)) return;
-        var cost = Math.min(Math.abs(x - want), Math.abs(x - want2)) + Math.abs(x - (want + want2) / 2) * 0.3 + crowd(x) * 400;
-        if (!best || cost < best.cost) best = { x: x, cost: cost };
-      });
-      return best ? best.x : hi + 20;
+      };
+      var bottomHits = hits(bx1 - PAD, by2 + PAD - 10);
+      var topHits = hits(bx1 - PAD, by1 - PAD - HEAD + 10);
+      if (topHits < bottomHits) titleAt = 'top';
+      b = titleAt === 'top' ? [bx1 - PAD, by1 - PAD - HEAD + 10, bx2 - bx1 + PAD * 2, by2 - by1 + PAD * 2 + HEAD - 10] : [bx1 - PAD, by1 - PAD, bx2 - bx1 + PAD * 2, by2 - by1 + PAD * 2 + HEAD - 10];
+      grow(b[0], b[1], b[0] + b[2], b[1] + b[3]);
     }
-
-    edges.forEach(function (e) {
-      vsegs.push({ x: e.p0[0], r1: nodeById[e.a].ri, r2: nodeById[e.a].ri });
-      vsegs.push({ x: e.p3[0], r1: nodeById[e.b].ri, r2: nodeById[e.b].ri });
+    var top = notes ? TOP + 6 : TOP;
+    var dx = MARGIN - minX;
+    var dy = top - minY;
+    var out = { dir: dir, w: Math.ceil(maxX - minX + MARGIN * 2), h: Math.ceil(maxY - minY + top + MARGIN), n: {}, e: [], b: null };
+    Object.keys(pos).forEach(function (id) {
+      out.n[id] = [pos[id][0] + dx, pos[id][1] + dy];
     });
-    var hsegs = {};
-    var short = {};
-    function addH(k, e, x1, d1, x2, d2) {
-      var s = { e: e, x1: x1, d1: d1, x2: x2, d2: d2, lo: Math.min(x1, x2), hi: Math.max(x1, x2) };
-      (hsegs[k] = hsegs[k] || []).push(s);
-      return s;
-    }
-    edges.forEach(function (e) {
-      var A = nodeById[e.a];
-      var B = nodeById[e.b];
-      var p0 = e.p0;
-      var p3 = e.p3;
-      e.plan = null;
-      if (e.sa === 'left' || e.sa === 'right') {
-        var mx = e.sa === 'right' ? (A.x + A.w + B.x) / 2 : (B.x + B.w + A.x) / 2;
-        e.plan = { fixed: [p0, [mx, p0[1]], [mx, p3[1]], p3] };
-        return;
-      }
-      if (A.ri === B.ri) {
-        var kk = e.sa === 'bottom' ? A.ri : A.ri - 1;
-        var dir = e.sa === 'bottom' ? 'up' : 'down';
-        e.plan = { segs: [addH(kk, e, p0[0], dir, p3[0], dir)] };
-        return;
-      }
-      var down = A.ri < B.ri;
-      var r1 = Math.min(A.ri, B.ri);
-      var r2 = Math.max(A.ri, B.ri);
-      var src = down ? 'up' : 'down';
-      var dst = down ? 'down' : 'up';
-      var k1 = down ? A.ri : A.ri - 1;
-      var k2 = down ? B.ri - 1 : B.ri;
-      if (r2 - r1 === 1) {
-        e.plan = { segs: [addH(k1, e, p0[0], src, p3[0], dst)] };
-        return;
-      }
-      var lane = pickLane(r1 + 1, r2 - 1, p0[0], p3[0]);
-      vsegs.push({ x: lane, r1: r1, r2: r2 });
-      e.plan = { lane: lane, segs: [addH(k1, e, p0[0], src, lane, dst), addH(k2, e, lane, src, p3[0], dst)] };
+    out.e = es.map(function (e) {
+      return {
+        p: e.p.map(function (q) {
+          return [q[0] + dx, q[1] + dy];
+        }),
+        l: [e.l[0] + dx, e.l[1] + dy]
+      };
     });
-
-    function crossCost(s, t) {
-      var c = 0;
-      [[t.x1, t.d1], [t.x2, t.d2]].forEach(function (v) {
-        if (v[1] === 'up' && v[0] > s.lo && v[0] < s.hi) c++;
-      });
-      [[s.x1, s.d1], [s.x2, s.d2]].forEach(function (v) {
-        if (v[1] === 'down' && v[0] > t.lo && v[0] < t.hi) c++;
-        if (v[1] !== 'down') return;
-        [[t.x1, t.d1], [t.x2, t.d2]].forEach(function (u) {
-          if (u[1] === 'up' && Math.abs(u[0] - v[0]) < 8) c += 10;
-        });
-      });
-      return c;
-    }
-    Object.keys(hsegs).forEach(function (k) {
-      var list = hsegs[k];
-      var order = [];
-      list.forEach(function (s) {
-        var best = 0;
-        var bestCost = Infinity;
-        for (var pos = 0; pos <= order.length; pos++) {
-          var cost = 0;
-          for (var i = 0; i < order.length; i++) {
-            var t = order[i];
-            if (t.hi < s.lo - 6 || t.lo > s.hi + 6) continue;
-            cost += i < pos ? crossCost(t, s) : crossCost(s, t);
-          }
-          if (cost < bestCost) {
-            bestCost = cost;
-            best = pos;
-          }
-        }
-        order.splice(best, 0, s);
-      });
-      var T = 0;
-      order.forEach(function (s, i) {
-        var t = 0;
-        for (var j = 0; j < i; j++) {
-          var o = order[j];
-          if (!(o.hi < s.lo - 10 || o.lo > s.hi + 10)) t = Math.max(t, o.track + 1);
-        }
-        s.track = t;
-        T = Math.max(T, t + 1);
-      });
-      var c = chan(+k);
-      if (+k >= 0 && +k < R - 1) short[k] = (T - 1) * 22 + 52 - (c[1] - c[0]);
-      var room = c[1] - c[0] - 28;
-      var step = T > 1 ? Math.min(22, room / (T - 1)) : 0;
-      var top = (c[0] + c[1]) / 2 - (step * (T - 1)) / 2;
-      order.forEach(function (s) {
-        s.y = top + s.track * step;
-      });
-    });
-
-    edges.forEach(function (e) {
-      var pts;
-      if (e.plan.fixed) pts = e.plan.fixed;
-      else if (e.plan.segs.length === 1) {
-        var s = e.plan.segs[0];
-        pts = Math.abs(e.p0[0] - e.p3[0]) < 4 && e.sa !== e.sb ? [e.p0, [e.p0[0], e.p3[1]]] : [e.p0, [e.p0[0], s.y], [e.p3[0], s.y], e.p3];
-      } else {
-        var s1 = e.plan.segs[0];
-        var s2 = e.plan.segs[1];
-        pts = [e.p0, [e.p0[0], s1.y], [e.plan.lane, s1.y], [e.plan.lane, s2.y], [e.p3[0], s2.y], e.p3];
-      }
-      e.pts = simplify(pts);
-      delete e.plan;
-    });
-
-    var placed = [];
-    if (boundary) {
-      placed.push({ x: boundary.x - 4, y: boundary.y - 4, w: boundary.w + 8, h: HEAD + 4 });
-      placed.push({ x: boundary.x - 4, y: boundary.y + boundary.h - 4, w: boundary.w + 8, h: 8 });
-    }
-    edges.forEach(function (e) {
-      var text = e.label.length > 38 ? e.label.slice(0, 37) + '…' : e.label;
-      if (e.change) text = '+ ' + text;
-      var w = textW(text, 11) + 12;
-      var segs = [];
-      for (var i = 0; i < e.pts.length - 1; i++) {
-        var p = e.pts[i];
-        var q = e.pts[i + 1];
-        segs.push({ p: p, q: q, len: Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]), vert: p[0] === q[0] });
-      }
-      var cands = [];
-      segs.slice().sort(function (u, v) {
-        return v.len - u.len;
-      }).forEach(function (sg) {
-        [0.5, 0.35, 0.65, 0.2, 0.8].forEach(function (t) {
-          if (sg.len < 24) return;
-          var x = sg.p[0] + (sg.q[0] - sg.p[0]) * t;
-          var y = sg.p[1] + (sg.q[1] - sg.p[1]) * t;
-          if (!sg.vert) cands.push([x, y - 2]);
-          else cands.push([x, y + 6]);
-        });
-      });
-      var chosen = null;
-      for (var c = 0; c < cands.length && !chosen; c++) {
-        var pt = cands[c];
-        var r = { x: pt[0] - w / 2, y: pt[1] - 15, w: w, h: 17 };
-        var bad = all.some(function (n) {
-          return overlap(r, { x: n.x - 3, y: n.y - 3, w: n.w + 6, h: n.h + 6 });
-        }) || placed.some(function (o) {
-          return overlap(r, o);
-        });
-        if (!bad) chosen = { pt: pt, r: r };
-      }
-      if (!chosen) {
-        var pt2 = cands[0] || e.pts[0];
-        chosen = { pt: pt2, r: { x: pt2[0] - w / 2, y: pt2[1] - 15, w: w, h: 17 } };
-      }
-      placed.push(chosen.r);
-      e.lx = chosen.pt[0];
-      e.ly = chosen.pt[1];
-      var bb = bboxOf(e.pts);
-      e.xmin = Math.min(chosen.r.x, bb.xmin);
-      e.xmax = Math.max(chosen.r.x + chosen.r.w, bb.xmax);
-      e.ymax = Math.max(chosen.r.y + chosen.r.h, bb.ymax);
-    });
-    return short;
-  }
-
-  function simplify(pts) {
-    var out = [];
-    pts.forEach(function (p) {
-      var l = out[out.length - 1];
-      if (l && Math.abs(l[0] - p[0]) < 0.5 && Math.abs(l[1] - p[1]) < 0.5) return;
-      out.push([p[0], p[1]]);
-    });
-    for (var i = 1; i < out.length - 1; i++) {
-      var a = out[i - 1];
-      var b = out[i];
-      var c = out[i + 1];
-      if ((Math.abs(a[0] - b[0]) < 0.5 && Math.abs(b[0] - c[0]) < 0.5) || (Math.abs(a[1] - b[1]) < 0.5 && Math.abs(b[1] - c[1]) < 0.5)) {
-        out.splice(i, 1);
-        i--;
-      }
-    }
+    if (b) out.b = [b[0] + dx, b[1] + dy, b[2], b[3], titleAt];
+    out.w = Math.max(out.w, 420);
     return out;
   }
 
-  function bboxOf(p) {
-    var b = { xmin: Infinity, xmax: -Infinity, ymax: -Infinity };
-    p.forEach(function (q) {
-      b.xmin = Math.min(b.xmin, q[0]);
-      b.xmax = Math.max(b.xmax, q[0]);
-      b.ymax = Math.max(b.ymax, q[1]);
+  function applyLayout(view, L, boundaryOwner) {
+    view.layout = L;
+    view.nodes.forEach(function (n) {
+      var p = L.n[n.id];
+      n.x = p[0];
+      n.y = p[1];
     });
-    return b;
-  }
-  function overlap(a, b) {
-    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    view.edges.forEach(function (e, i) {
+      e.pts = L.e[i].p;
+      e.lx = L.e[i].l[0];
+      e.ly = L.e[i].l[1] + 8;
+    });
+    view.boundary = L.b ? { x: L.b[0], y: L.b[1], w: L.b[2], h: L.b[3], title: L.b[4], owner: boundaryOwner } : null;
+    view.width = L.w;
+    view.height = L.h;
   }
 
-  function pathD(p) {
-    var d = 'M' + p[0][0].toFixed(1) + ' ' + p[0][1].toFixed(1);
-    for (var i = 1; i < p.length; i++) {
-      var b = p[i];
-      if (i === p.length - 1) {
-        d += ' L' + b[0].toFixed(1) + ' ' + b[1].toFixed(1);
-        break;
-      }
-      var a = p[i - 1];
-      var c = p[i + 1];
-      var l1 = Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]);
-      var l2 = Math.abs(c[0] - b[0]) + Math.abs(c[1] - b[1]);
-      var r = Math.min(10, l1 / 2, l2 / 2);
-      var ux = Math.sign(b[0] - a[0]);
-      var uy = Math.sign(b[1] - a[1]);
-      var vx = Math.sign(c[0] - b[0]);
-      var vy = Math.sign(c[1] - b[1]);
-      d += ' L' + (b[0] - ux * r).toFixed(1) + ' ' + (b[1] - uy * r).toFixed(1);
-      d += ' Q' + b[0].toFixed(1) + ' ' + b[1].toFixed(1) + ' ' + (b[0] + vx * r).toFixed(1) + ' ' + (b[1] + vy * r).toFixed(1);
+  function basisSegs(p) {
+    if (p.length < 3) return [[p[0], p[0], p[p.length - 1], p[p.length - 1]]];
+    var segs = [];
+    var x0 = p[0][0];
+    var y0 = p[0][1];
+    var x1 = p[1][0];
+    var y1 = p[1][1];
+    var cur = [(5 * x0 + x1) / 6, (5 * y0 + y1) / 6];
+    segs.push([p[0], p[0], cur, cur]);
+    function bez(x, y) {
+      var end = [(x0 + 4 * x1 + x) / 6, (y0 + 4 * y1 + y) / 6];
+      segs.push([cur, [(2 * x0 + x1) / 3, (2 * y0 + y1) / 3], [(x0 + 2 * x1) / 3, (y0 + 2 * y1) / 3], end]);
+      cur = end;
+      x0 = x1;
+      y0 = y1;
+      x1 = x;
+      y1 = y;
     }
+    for (var i = 2; i < p.length; i++) bez(p[i][0], p[i][1]);
+    bez(x1, y1);
+    var last = [x1, y1];
+    segs.push([cur, cur, last, last]);
+    return segs;
+  }
+
+  function bezAt(s, t) {
+    var u = 1 - t;
+    var a = u * u * u;
+    var b = 3 * u * u * t;
+    var c = 3 * u * t * t;
+    var d = t * t * t;
+    return [a * s[0][0] + b * s[1][0] + c * s[2][0] + d * s[3][0], a * s[0][1] + b * s[1][1] + c * s[2][1] + d * s[3][1]];
+  }
+
+  function labelSpot(p, target, w, placed, nodes, pos) {
+    var cands = [];
+    basisSegs(p).forEach(function (s) {
+      for (var i = 0; i <= 16; i++) {
+        var q = bezAt(s, i / 16);
+        cands.push({ q: q, d: Math.sqrt((q[0] - target[0]) * (q[0] - target[0]) + (q[1] - target[1]) * (q[1] - target[1])) });
+      }
+    });
+    cands.sort(function (a, b) {
+      return a.d - b.d;
+    });
+    function rect(q) {
+      return { x: q[0] - w / 2, y: q[1] - 11, w: w, h: 20 };
+    }
+    function hit(a, b) {
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+    var pick = null;
+    for (var i = 0; i < cands.length && !pick; i++) {
+      if (cands[i].d > 160) break;
+      var rr = rect(cands[i].q);
+      var bad = placed.some(function (o) {
+        return hit(rr, o);
+      }) || nodes.some(function (n) {
+        return hit(rr, { x: pos[n.id][0], y: pos[n.id][1], w: n.w, h: n.h });
+      });
+      if (!bad) pick = cands[i].q;
+    }
+    if (!pick) pick = cands[0].q;
+    placed.push(rect(pick));
+    return pick;
+  }
+
+  function basisPath(p) {
+    function f(v) {
+      return (Math.round(v * 10) / 10).toString();
+    }
+    var segs = basisSegs(p);
+    var d = 'M' + f(segs[0][0][0]) + ' ' + f(segs[0][0][1]);
+    segs.forEach(function (s) {
+      d += ' C' + f(s[1][0]) + ' ' + f(s[1][1]) + ' ' + f(s[2][0]) + ' ' + f(s[2][1]) + ' ' + f(s[3][0]) + ' ' + f(s[3][1]);
+    });
     return d;
   }
 
@@ -1000,7 +670,7 @@
     var color = st ? st.color : '#707070';
     var sw = st ? 2.6 : 1.6;
     var p = e.pts;
-    var d = pathD(p);
+    var d = basisPath(p);
     var out = '<g class="edge' + (e.change ? ' chg chg-' + e.change : '') + '" data-a="' + esc(e.a) + '" data-b="' + esc(e.b) + '">';
     out += '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="' + sw + '"' + (e.change === 'removed' ? ' stroke-dasharray="7 5"' : '') + ' marker-end="url(#arrow-' + (e.change || 'none') + ')"/>';
     out += '</g>';
@@ -1010,8 +680,7 @@
   function edgeLabel(e) {
     var st = e.change && STATUS[e.change];
     var color = st ? st.color : '#555';
-    var text = e.label.length > 38 ? e.label.slice(0, 37) + '…' : e.label;
-    if (st) text = (e.change === 'added' ? '+ ' : e.change === 'removed' ? '− ' : '~ ') + text;
+    var text = labelText(e);
     return '<text class="elabel' + (e.change ? ' chg chg-' + e.change : '') + '" x="' + e.lx.toFixed(1) + '" y="' + (e.ly - 4).toFixed(1) + '" text-anchor="middle" font-size="11" fill="' + color + '" font-weight="' + (st ? 700 : 500) + '" stroke="#fff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">' + esc(text) + '</text>';
   }
 
@@ -1032,7 +701,7 @@
     if (view.boundary) {
       var b = view.boundary;
       out += '<g class="boundary"><rect x="' + b.x + '" y="' + b.y + '" width="' + b.w + '" height="' + b.h + '" rx="14" fill="#f6f8fa" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="10 6"/>';
-      out += '<text x="' + (b.x + 16) + '" y="' + (b.y + 24) + '" font-size="13" font-weight="700" fill="#57606a">' + esc(b.owner.name) + ' [' + esc(KIND[b.owner.type]) + ']</text></g>';
+      out += '<text x="' + (b.x + 16) + '" y="' + (b.title === 'top' ? b.y + 24 : b.y + b.h - 14) + '" font-size="13" font-weight="700" fill="#57606a">' + esc(b.owner.name) + ' [' + esc(KIND[b.owner.type]) + ']</text></g>';
     }
     out += '<g class="edges">' + view.edges.map(edgeSvg).join('') + '</g>';
     out += '<g class="nodes">' + view.nodes.map(function (n) {

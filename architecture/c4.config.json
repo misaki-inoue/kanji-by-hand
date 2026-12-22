@@ -28,7 +28,8 @@
       ],
       "skip": [
         "out",
-        "test"
+        "test",
+        "vendor"
       ]
     }
   ],

@@ -97,6 +97,7 @@ export function interactivePage(model, title) {
 </aside>
 </main>
 <script id="c4-model" type="application/json">${safeJson(model)}</script>
+<script id="c4-layout" type="application/json">${safeJson(Object.fromEntries(R.viewList(model).map((v) => [v.id, R.buildView(model, v.id).layout])))}</script>
 <script>${render.replace(/<\/script/gi, '<\\/script')}</script>
 <script>${viewer.replace(/<\/script/gi, '<\\/script')}</script>
 </body></html>`;

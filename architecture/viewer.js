@@ -2,6 +2,7 @@
   'use strict';
   var R = window.C4Render;
   var model = JSON.parse(document.getElementById('c4-model').textContent);
+  var layouts = JSON.parse(document.getElementById('c4-layout').textContent);
   var views = R.viewList(model);
   var viewById = {};
   views.forEach(function (v) {
@@ -21,7 +22,7 @@
   var ix = R.index(model);
 
   function getView(id) {
-    if (!cache[id]) cache[id] = R.buildView(model, id);
+    if (!cache[id]) cache[id] = R.buildView(model, id, layouts[id]);
     return cache[id];
   }
 
