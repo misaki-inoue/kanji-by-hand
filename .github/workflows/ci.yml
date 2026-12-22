@@ -84,18 +84,18 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: kbh_owner
+          POSTGRES_USER: kanjisurasura_owner
           POSTGRES_HOST_AUTH_METHOD: trust
-          POSTGRES_DB: kbh_test
+          POSTGRES_DB: kanjisurasura_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U kbh_owner -d kbh_test"
+          --health-cmd "pg_isready -U kanjisurasura_owner -d kanjisurasura_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql://kbh_owner@localhost:5432/kbh_test
+      DATABASE_URL: postgresql://kanjisurasura_owner@localhost:5432/kanjisurasura_test
       GOOGLE_CLIENT_ID: ci-test-client-id
     steps:
       - uses: actions/checkout@v7
@@ -148,8 +148,8 @@ jobs:
           command_id=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
             --document-name AWS-RunShellScript \
-            --comment "kbh deploy $SHA" \
-            --parameters "commands=[\"/opt/kbh/deploy.sh $SHA\"]" \
+            --comment "kanjisurasura deploy $SHA" \
+            --parameters "commands=[\"/opt/kanjisurasura/deploy.sh $SHA\"]" \
             --query Command.CommandId --output text)
           for _ in $(seq 1 60); do
             sleep 5
