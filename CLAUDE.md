@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Linear is where work is planned and tracked. GitHub holds code and PRs only; don't open GitHub issues.
 
-- Team `MIS`, project `kanji-by-hand`. The roadmap in `plan-5.md` is split into milestones M1–M6, and each issue belongs to one milestone.
+- Team `MIS`, project `kanjisurasura`. The roadmap in `plan-5.md` is split into milestones M1–M6, and each issue belongs to one milestone.
 - An issue has a `Done when` list (the Definition of Done) and a `Review` line naming the C4 element it touches and the e2e test that proves it. Read both before planning.
 - Estimates are points on a 1/2/3/5/8 scale (XS/S/M/L/XL). They are relative sizes, not hours.
 - Branches are named `feat/mis-<n>-<short-title>`, with no personal prefix. Linear's own `gitBranchName` includes part of the user's email, so don't use it.
@@ -26,8 +26,8 @@ Run all of these from `kanji-app/`:
 ```bash
 npm install
 npm run dev       # predev copies stroke data, then runs Vite with --host on :5173
-npm run build     # prebuild copies stroke data, then builds to dist/ with base /kanji-by-hand/
-npm run preview   # serves the production build under /kanji-by-hand/
+npm run build     # prebuild copies stroke data, then builds to dist/ with relative URLs, so it works under any path
+npm run preview   # serves the production build at /
 npm run strokes   # only copies stroke JSON into public/strokes/
 ```
 
