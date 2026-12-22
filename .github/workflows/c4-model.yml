@@ -1,0 +1,78 @@
+name: C4 architecture model
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Git ref to compare against
+        default: origin/main
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: c4-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  c4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Test the generator
+        run: node --test architecture/test/*.test.mjs
+      - name: Generate the model
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || inputs.base }}
+        run: node architecture/build.mjs --base "$BASE"
+      - name: Upload interactive viewer
+        id: viewer
+        uses: actions/upload-artifact@v7
+        with:
+          path: architecture/out/c4.html
+          archive: false
+          retention-days: 14
+      - name: Upload static layer viewers
+        id: static
+        uses: actions/upload-artifact@v7
+        with:
+          name: c4-static-layers
+          path: architecture/out/static
+          retention-days: 14
+      - name: Write the report
+        env:
+          VIEWER_URL: ${{ steps.viewer.outputs.artifact-url }}
+          STATIC_URL: ${{ steps.static.outputs.artifact-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "<!-- c4-model-report -->"
+            cat architecture/out/summary.md
+            echo
+            echo "[Interactive viewer (download, then open)]($VIEWER_URL) · [Static layers (zip)]($STATIC_URL) · [Run]($RUN_URL)"
+          } > architecture/out/report.md
+          cat architecture/out/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Comment on the pull request
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- c4-model-report -->';
+            let body = fs.readFileSync('architecture/out/report.md', 'utf8');
+            if (body.length > 60000) body = body.slice(0, 60000) + '\n\n…truncated, see the workflow summary.';
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find((c) => c.user && c.user.type === 'Bot' && c.body && c.body.includes(marker));
+            if (existing) await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });
