@@ -21,7 +21,7 @@ Decided 2026-12-23 (MIS-40), when the product was renamed from kanji-by-hand to 
 | Site address | `kbh.<domain>` | `kbh.kanjisurasura.com` (the `kbh` label stays; the certificate is already issued for it) |
 | Site bucket | `kbh-site` | `kanjisurasura-site` |
 | Backup bucket | `kbh-backups` | `kanjisurasura-backups` |
-| Guest progress in localStorage | `kbh:v1` | `kanjisurasura:v1` (the app copies existing `kbh:v1` progress on first load) |
+| Guest progress in localStorage | `kbh:v1` | `kanjisurasura:v1` (the app copies existing `kbh:v1` progress on first load, on the same site address only; github.io progress does not reach `kbh.kanjisurasura.com`) |
 | Signed-in cache in localStorage | `kbh:v2:<uid>` | `kanjisurasura:v2:<uid>` |
 | Database roles | `kbh_owner`, `kbh_app` | `kanjisurasura_owner`, `kanjisurasura_app` |
 | Server folder and service | `/opt/kbh`, `kbh-api` | `/opt/kanjisurasura`, `kanjisurasura-api` |
