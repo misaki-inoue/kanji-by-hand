@@ -401,7 +401,7 @@
     nodes.forEach(function (n) {
       byId[n.id] = n;
     });
-    function port(id, toward, isEnd) {
+    function port(id, toward, isEnd, dry) {
       var n = byId[id];
       var x = pos[id][0];
       var y = pos[id][1];
@@ -419,7 +419,7 @@
         var c = px + (k % 2 ? -1 : 1) * 16 * Math.ceil((k + 1) / 2);
         if (c >= lo && c <= hi) px = c;
       }
-      list.push(px);
+      if (!dry) list.push(px);
       var py = lr ? (side === 'b' ? x + n.w : x) : side === 'b' ? y + n.h : y;
       var stub = side === 'b' ? py + 16 : py - 16;
       var a = lr ? [py, px] : [px, py];
@@ -432,16 +432,33 @@
       var pts = d.points.map(function (p) {
         return [p.x, p.y];
       });
+      var want = [d.x, d.y];
       if (pts.length >= 3) {
-        var s = port(e.a, pts[1], false);
-        var t = port(e.b, pts[pts.length - 2], true);
+        var A = byId[e.a];
+        var Bn = byId[e.b];
+        var ca = [pos[e.a][0] + A.w / 2, pos[e.a][1] + A.h / 2];
+        var cb = [pos[e.b][0] + Bn.w / 2, pos[e.b][1] + Bn.h / 2];
+        var ds = port(e.a, cb, false, true);
+        var dt = port(e.b, ca, true, true);
+        var direct = ds && dt ? ds.concat(dt) : null;
+        var towardA = pts[1];
+        var towardB = pts[pts.length - 2];
         var mid = pts.slice(1, pts.length - 1);
+        var routed = (port(e.a, towardA, false, true) || [pts[0]]).concat(mid, port(e.b, towardB, true, true) || [pts[pts.length - 1]]);
+        if (direct && pathLen(routed) > pathLen(direct) * 1.2 + 30 && clearOf(direct, nodes, pos, e.a, e.b)) {
+          towardA = cb;
+          towardB = ca;
+          want = [(direct[0][0] + direct[3][0]) / 2, (direct[0][1] + direct[3][1]) / 2];
+          mid = [];
+        }
+        var s = port(e.a, towardA, false);
+        var t = port(e.b, towardB, true);
         pts = (s || [pts[0]]).concat(mid, t || [pts[pts.length - 1]]);
       }
       pts.forEach(function (p) {
         grow(p[0], p[1], p[0], p[1]);
       });
-      var lp = labelSpot(pts, [d.x, d.y], d.width, placedLabels, nodes, pos);
+      var lp = labelSpot(pts, want, d.width, placedLabels, nodes, pos);
       grow(lp[0] - d.width / 2, lp[1] - d.height / 2, lp[0] + d.width / 2, lp[1] + d.height / 2);
       return {
         p: pts.map(function (p) {
@@ -551,6 +568,28 @@
     var c = 3 * u * t * t;
     var d = t * t * t;
     return [a * s[0][0] + b * s[1][0] + c * s[2][0] + d * s[3][0], a * s[0][1] + b * s[1][1] + c * s[2][1] + d * s[3][1]];
+  }
+
+  function pathLen(p) {
+    var s = 0;
+    for (var i = 1; i < p.length; i++) s += Math.sqrt((p[i][0] - p[i - 1][0]) * (p[i][0] - p[i - 1][0]) + (p[i][1] - p[i - 1][1]) * (p[i][1] - p[i - 1][1]));
+    return s;
+  }
+
+  function clearOf(p, nodes, pos, a, b) {
+    var segs = basisSegs(p);
+    return nodes.every(function (n) {
+      if (n.id === a || n.id === b) return true;
+      var x = pos[n.id][0] - 10;
+      var y = pos[n.id][1] - 10;
+      return segs.every(function (s) {
+        for (var i = 0; i <= 16; i++) {
+          var q = bezAt(s, i / 16);
+          if (q[0] > x && q[0] < x + n.w + 20 && q[1] > y && q[1] < y + n.h + 20) return false;
+        }
+        return true;
+      });
+    });
   }
 
   function labelSpot(p, target, w, placed, nodes, pos) {
