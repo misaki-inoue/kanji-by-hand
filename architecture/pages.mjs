@@ -19,8 +19,6 @@ button{font:inherit}
 `;
 
 const HOVER_CSS = `
-svg.c4 .edge,svg.c4 .elabel{transition:opacity .15s}
-svg.c4.hl .edge:not(.out),svg.c4.hl .elabel:not(.out){opacity:.12}
 svg.c4 .edge.out,svg.c4 .elabel.out{opacity:1!important}
 svg.c4 .edge.out path{stroke-width:3.2}
 svg.c4 .edge.out:not(.chg) path{stroke:#0969da;marker-end:url(#arrow-hl)}
@@ -33,7 +31,11 @@ const HOVER_JS = `(function () {
     if (!svg) return;
     svg.classList.toggle('hl', !!id);
     var list = svg.querySelectorAll('.edge,.elabel');
-    for (var i = 0; i < list.length; i++) list[i].classList.toggle('out', !!id && list[i].getAttribute('data-a') === id);
+    for (var i = 0; i < list.length; i++) {
+      var on = !!id && list[i].getAttribute('data-a') === id;
+      list[i].classList.toggle('out', on);
+      if (on) list[i].parentNode.appendChild(list[i]);
+    }
   }
   function nodeOf(t) {
     return t && t.closest ? t.closest('svg.c4 .node') : null;
