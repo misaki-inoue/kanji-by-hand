@@ -1,8 +1,10 @@
-# kanji-by-hand on AWS: Product Brainstorm Report
+# kanjisurasura on AWS: Product Brainstorm Report
+
+> **Renamed 2026-12-23:** the product was called kanji-by-hand when this was written. This report, plan-5.md and pricing-5.md use the new name. The other documents in this folder keep the old names (kanji-by-hand, kbh) as a record of the options considered.
 
 ## Executive summary
 
-**Goal:** Turn the local-only kanji-by-hand mockup into a live AWS-hosted SPA with Google sign-in, PostgreSQL progress sync across devices and a new hiragana/katakana stage. The budget is $30/month or less ($50 hard cap). Users are fewer than 50, split between Tokyo and Europe. The developer works solo, knows Python and has never used Node.js, EC2 or Postgres.
+**Goal:** Turn the local-only kanjisurasura mockup into a live AWS-hosted SPA with Google sign-in, PostgreSQL progress sync across devices and a new hiragana/katakana stage. The budget is $30/month or less ($50 hard cap). Users are fewer than 50, split between Tokyo and Europe. The developer works solo, knows Python and has never used Node.js, EC2 or Postgres.
 
 **Options:** Five plans were compared: serverless Amplify with Aurora (Plan 1), a single EC2 box (Plan 2), an offline-first PWA with a sync box (Plan 3), a Lightsail Docker bundle (Plan 4) and a Python-first hybrid (Plan 5).
 

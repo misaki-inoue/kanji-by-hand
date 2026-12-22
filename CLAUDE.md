@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Repository layout
 
 - `kanji-app/`: the app. It's a phone-first Vite + vanilla JS SPA for practising handwritten kanji by 漢検 level. It runs locally only, with no server or accounts.
-- `mockup-brainstorm/`, `product-brainstorm/`: planning output from the repo's own skills. `product-brainstorm/kanji-by-hand-aws-spa/report.md` is the current roadmap: move to AWS (S3 + CloudFront, then FastAPI + PostgreSQL on EC2), add Google sign-in, sync progress across devices, and add a hiragana/katakana stage. Read it before starting work in that direction.
+- `mockup-brainstorm/`, `product-brainstorm/`: planning output from the repo's own skills. `product-brainstorm/kanjisurasura-aws-spa/report.md` is the current roadmap: move to AWS (S3 + CloudFront, then FastAPI + PostgreSQL on EC2), add Google sign-in, sync progress across devices, and add a hiragana/katakana stage. Read it before starting work in that direction.
 - `.claude/`: project skills (`ship-feature`, `review-fix-loop`, `review-gate`, `mockup-brainstorm`, `product-brainstorm`), the `feature-implementer` subagent, and hooks. `ship-feature` and `product-brainstorm` read from and write to Linear.
 
 ## Project management (Linear)
@@ -35,7 +35,7 @@ The project has no test suite, linter or formatter. To check a change, run `npm 
 
 ## Main features
 
-The app is a mockup for now. Its architecture will be replaced by something like Plan 5 in `product-brainstorm/kanji-by-hand-aws-spa/` (`plan-5.md`, `report.md`), but that plan may still change. An architecture section will be added here once that work is implemented.
+The app is a mockup for now. Its architecture will be replaced by something like Plan 5 in `product-brainstorm/kanjisurasura-aws-spa/` (`plan-5.md`, `report.md`), but that plan may still change. An architecture section will be added here once that work is implemented.
 
 - **Levels:** 漢検 levels, starting at 10級 (all 80 grade-1 kanji). Higher levels are shown locked.
 - **Stroke-order practice:** each kanji shows a diagram with colored, numbered strokes. The trace box then shows one stroke at a time, and the next one appears once you trace it. There's no handwriting recognition.
