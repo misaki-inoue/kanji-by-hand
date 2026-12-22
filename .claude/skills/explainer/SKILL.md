@@ -29,6 +29,6 @@ Explain the topic as if the reader is a high school student who knows nothing ab
    - **Example**: one concrete case.
    - **Key takeaway**: one sentence.
    Drop a section if it adds nothing for this topic.
-4. Add a picture. When the topic has parts, steps, a flow, or a contrast (with versus without, works versus blocked), invoke the `concept-diagram` skill. Pass it the topic and the key ideas, steps and terms from your explanation, so the picture and the text match. Skip the picture when the topic is a plain definition with nothing to show, when the user says no diagram, or when the answer is a short one-line reply.
-5. The `concept-diagram` skill returns only a file path. Show the text explanation first, then the path, with the command `open <path>` so the user can view it.
-6. End by offering one specific next thing to go deeper on. Don't list many options.
+4. Show the explanation to the user right away, as a normal reply. Do this before invoking any skill or agent for a picture. End it by offering one specific next thing to go deeper on. Don't list many options.
+5. Then add a picture. When the topic has parts, steps, a flow, or a contrast (with versus without, works versus blocked), say in one line that the diagram is being drawn in the background, and invoke the `concept-diagram` skill in the same turn. Pass it the topic and the key ideas, steps and terms from your explanation, so the picture and the text match. Skip the picture when the topic is a plain definition with nothing to show, when the user says no diagram, or when the answer is a short one-line reply.
+6. The `concept-diagram` skill draws in the background, so don't wait for it or hold back the text. When the diagram is ready, post only its path and the command `open <path>`. Don't repeat the explanation.
