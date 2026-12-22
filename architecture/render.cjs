@@ -720,7 +720,7 @@
     var st = e.change && STATUS[e.change];
     var color = st ? st.color : '#555';
     var text = labelText(e);
-    return '<text class="elabel' + (e.change ? ' chg chg-' + e.change : '') + '" x="' + e.lx.toFixed(1) + '" y="' + (e.ly - 4).toFixed(1) + '" text-anchor="middle" font-size="11" fill="' + color + '" font-weight="' + (st ? 700 : 500) + '" stroke="#fff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">' + esc(text) + '</text>';
+    return '<text class="elabel' + (e.change ? ' chg chg-' + e.change : '') + '" data-a="' + esc(e.a) + '" data-b="' + esc(e.b) + '" x="' + e.lx.toFixed(1) + '" y="' + (e.ly - 4).toFixed(1) + '" text-anchor="middle" font-size="11" fill="' + color + '" font-weight="' + (st ? 700 : 500) + '" stroke="#fff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">' + esc(text) + '</text>';
   }
 
   function svg(view, opts) {
@@ -733,6 +733,7 @@
       var c = k === 'none' ? '#707070' : STATUS[k].color;
       out += '<marker id="arrow-' + k + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="' + c + '"/></marker>';
     });
+    out += '<marker id="arrow-hl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0969da"/></marker>';
     out += '</defs><rect class="bg" x="0" y="0" width="' + view.width + '" height="' + H + '" fill="#ffffff"/>';
     out += '<text x="' + MARGIN + '" y="34" font-size="20" font-weight="700" fill="#1f2328">' + esc(view.title) + '</text>';
     out += '<text x="' + MARGIN + '" y="54" font-size="12" fill="#656d76">' + esc(view.subtitle) + '</text>';

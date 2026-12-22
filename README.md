@@ -30,7 +30,7 @@ A GitHub workflow turns the code into a C4 model so a pull request can be review
 
 - **Highlights:** every pull request is compared with its base. New, changed, removed and "edited inside" components and relationships are colored and badged, and the PR gets a sticky comment with a change table and a Mermaid diagram of what moved.
 - **Static viewer per layer:** `context`, `containers` and one `components-<container>` page each, as HTML and SVG, linked to each other.
-- **One interactive page (`c4.html`):** click a box marked ▸ and the view zooms into it (context → containers → components). Esc zooms out, the sidebar lists every change and jumps to it, and "Dim unchanged" hides the noise.
+- **One interactive page (`c4.html`):** click a box marked ▸ and the view zooms into it (context → containers → components). Esc zooms out, the sidebar lists every change and jumps to it, and "Dim unchanged" hides the noise. Hovering over a box highlights the arrows leaving it, here and on the static pages.
 - **Where to find it:** the `C4 architecture model` workflow run. Download the `c4.html` artifact and open it, or unzip `c4-static-layers`.
 
 Run it locally:

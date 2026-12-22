@@ -18,6 +18,41 @@ button{font:inherit}
 .count{display:inline-block;border:2px solid;border-radius:8px;padding:2px 8px;margin-right:6px;font-size:12px}
 `;
 
+const HOVER_CSS = `
+svg.c4 .edge,svg.c4 .elabel{transition:opacity .15s}
+svg.c4.hl .edge:not(.out),svg.c4.hl .elabel:not(.out){opacity:.12}
+svg.c4 .edge.out,svg.c4 .elabel.out{opacity:1!important}
+svg.c4 .edge.out path{stroke-width:3.2}
+svg.c4 .edge.out:not(.chg) path{stroke:#0969da;marker-end:url(#arrow-hl)}
+svg.c4 .elabel.out{font-weight:700}
+svg.c4 .elabel.out:not(.chg){fill:#0969da}
+`;
+
+const HOVER_JS = `(function () {
+  function mark(svg, id) {
+    if (!svg) return;
+    svg.classList.toggle('hl', !!id);
+    var list = svg.querySelectorAll('.edge,.elabel');
+    for (var i = 0; i < list.length; i++) list[i].classList.toggle('out', !!id && list[i].getAttribute('data-a') === id);
+  }
+  function nodeOf(t) {
+    return t && t.closest ? t.closest('svg.c4 .node') : null;
+  }
+  function enter(ev) {
+    var n = nodeOf(ev.target);
+    if (n) mark(n.closest('svg'), n.getAttribute('data-id'));
+  }
+  function leave(ev) {
+    var n = nodeOf(ev.target);
+    if (!n || (ev.relatedTarget && n.contains(ev.relatedTarget))) return;
+    mark(n.closest('svg'), null);
+  }
+  document.addEventListener('mouseover', enter);
+  document.addEventListener('mouseout', leave);
+  document.addEventListener('focusin', enter);
+  document.addEventListener('focusout', leave);
+})();`;
+
 const VIEWER_CSS = `
 body{display:flex;flex-direction:column;overflow:hidden}
 header{display:flex;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid #d0d7de;background:#f6f8fa;flex-wrap:wrap}
@@ -77,7 +112,7 @@ export function interactivePage(model, title) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${R.esc(title)} — C4 model</title>
-<style>${BASE_CSS}${VIEWER_CSS}</style></head>
+<style>${BASE_CSS}${VIEWER_CSS}${HOVER_CSS}</style></head>
 <body>
 <header>
 <h1>${R.esc(title)}</h1>
@@ -100,6 +135,7 @@ export function interactivePage(model, title) {
 <script id="c4-layout" type="application/json">${safeJson(Object.fromEntries(R.viewList(model).map((v) => [v.id, R.buildView(model, v.id).layout])))}</script>
 <script>${render.replace(/<\/script/gi, '<\\/script')}</script>
 <script>${viewer.replace(/<\/script/gi, '<\\/script')}</script>
+<script>${HOVER_JS}</script>
 </body></html>`;
 }
 
@@ -132,7 +168,7 @@ export function staticPages(model, title) {
     const svgFile = R.svg(view, { legend: model.hasBase, href: (id) => staticFileName(id, 'svg') });
     const local = changes.filter((c) => R.whereShown(model, c) === v.id);
     out[staticFileName(v.id, 'svg')] = `<?xml version="1.0" encoding="UTF-8"?>\n${svgFile}`;
-    out[staticFileName(v.id, 'html')] = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${R.esc(v.title)}</title><style>${BASE_CSS}${STATIC_CSS}</style></head><body>${nav(v.id)}<div class="wrap">${svgHtml}<h2>Changes on this layer</h2>${changeTable(local)}</div></body></html>`;
+    out[staticFileName(v.id, 'html')] = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${R.esc(v.title)}</title><style>${BASE_CSS}${STATIC_CSS}${HOVER_CSS}</style></head><body>${nav(v.id)}<div class="wrap">${svgHtml}<h2>Changes on this layer</h2>${changeTable(local)}</div><script>${HOVER_JS}</script></body></html>`;
   }
   const c = model.counts;
   const summary = model.hasBase
