@@ -1,6 +1,6 @@
 ---
 name: concept-diagram
-description: Draw a textbook-style SVG diagram that explains a concept visually, using icons, colour, arrows and a short "What the labels mean" glossary instead of paragraphs. An Opus subagent plans the diagram and a Sonnet subagent writes the SVG. Writes the file to a new tmp directory, checks it renders cleanly, and gives the user the path. Use this whenever the user asks to draw, illustrate, diagram or visualise a concept, flow, architecture or comparison, and whenever the explainer skill has a concept with parts, steps, a flow or a before/after to show. Not for charts of data (use dataviz) and not for diagrams that must live in the repo.
+description: Draw a textbook-style SVG diagram that explains a concept visually, using icons, colour, arrows and a short "What the labels mean" glossary instead of paragraphs. An Opus subagent plans the diagram and a Sonnet subagent writes the SVG. The user gets a text explanation first; the diagram is then drawn in the background into a new tmp directory, checked, and its path is given when ready. Use this whenever the user asks to draw, illustrate, diagram or visualise a concept, flow, architecture or comparison, and whenever the explainer skill has a concept with parts, steps, a flow or a before/after to show. Not for charts of data (use dataviz) and not for diagrams that must live in the repo.
 ---
 
 # Concept Diagram
@@ -9,16 +9,30 @@ Make one picture that teaches a concept to a beginner. The picture carries the m
 
 **Two subagents do the work: Opus plans, Sonnet writes the SVG.** Opus decides what the diagram says and where everything goes. Sonnet turns that spec into SVG code, which is the slow, mechanical part, and checks that it renders. The main session passes the brief, checks the result and reports. Don't write the SVG yourself, even for a simple diagram.
 
+**Text first, diagram in the background.** Drawing takes a couple of minutes, so the user must have something to read before it starts, and must never be blocked waiting for it.
+
+## Step 0: Give the user the text
+
+First decide whether a diagram would help. If the concept is purely a definition with no parts, steps, flow or contrast, give the text (if it isn't on screen yet), say a diagram wouldn't add anything, and stop. Don't announce a diagram.
+
+Before any Agent call, write the text as a normal reply, not inside a tool call or an agent prompt.
+
+- Called from the explainer skill: the explanation is already on screen. Don't repeat it.
+- The conversation already explains it, or the user asked for only the diagram: skip the text.
+- Otherwise, called directly: explain the concept in a few short paragraphs or steps, covering the same key ideas the diagram will show.
+
+When called directly, say in one line that the diagram is being drawn in the background and the path will follow. The explainer has already said this. Then start Step 1 in the same turn.
+
 ## Inputs
 
 - The concept, and the 1 to 3 key ideas to show. When called from the explainer skill, use the ideas and terms from its explanation so the picture and the text say the same thing.
 - Optional: a name for the file, an output folder, a request for more or fewer details.
 
-If the concept is purely a definition with no parts, steps, flow or contrast, say a diagram wouldn't add anything and stop.
-
 ## Step 1: Opus plans
 
-Call the Agent tool with `subagent_type: "general-purpose"`, `model: "opus"` and `run_in_background: false`. The agent starts with no context, so the prompt must be self-contained: the concept, the explanation text the diagram has to match, the terms a beginner won't know, any user requests (fewer words, a file name), and the path of this SKILL.md with the instruction "Read the Style and Rules sections and plan to them". It must write no files and run no commands that change anything.
+Call the Agent tool with `subagent_type: "general-purpose"`, `model: "opus"` and `run_in_background: true`. Then end your turn. Don't wait, poll, or guess the result. Step 2 starts when the completion notification arrives. If the user asks something else meanwhile, answer it as usual. If they change the content or correct the text while an agent is running, send the change to the Opus agent with `SendMessage` and draw only from the revised spec. Ignore a drawing made from an older spec. If they cancel the diagram, stop the running agent and don't start the next step.
+
+The agent starts with no context, so the prompt must be self-contained: the concept, the explanation text the diagram has to match, the terms a beginner won't know, any user requests (fewer words, a file name), and the path of this SKILL.md with the instruction "Read the Style and Rules sections and plan to them". It must write no files and run no commands that change anything.
 
 Ask it to return a **diagram spec** and nothing else:
 
@@ -33,7 +47,7 @@ If the concept is purely a definition with no parts, steps, flow or contrast, th
 
 ## Step 2: Sonnet writes the SVG
 
-Call the Agent tool with `subagent_type: "general-purpose"`, `model: "sonnet"` and `run_in_background: false`. Give it the Opus spec exactly as returned, the path of this SKILL.md with the instruction "Read the Style, Build, Check and Rules sections and follow them exactly", and these limits: build what the spec says and don't redesign it, write only inside a new tmp folder, run no git commands. If part of the spec can't be drawn cleanly (text too long for its box, shapes that overlap), the writer should make the smallest fix and list it in its report.
+Call the Agent tool with `subagent_type: "general-purpose"`, `model: "sonnet"` and `run_in_background: true`, then end your turn again. Verify and report when its notification arrives. Give it the Opus spec exactly as returned, the path of this SKILL.md with the instruction "Read the Style, Build, Check and Rules sections and follow them exactly", and these limits: build what the spec says and don't redesign it, write only inside a new tmp folder, run no git commands. If part of the spec can't be drawn cleanly (text too long for its box, shapes that overlap), the writer should make the smallest fix and list it in its report.
 
 Ask it to return: the SVG path, whether it was rendered and looked at, the visible word count, and anything it changed from the spec or couldn't verify.
 
@@ -41,15 +55,16 @@ Ask it to return: the SVG path, whether it was rendered and looked at, the visib
 
 - **Layout or drawing problems** ("move this", "text is cut off"): send the request to the same Sonnet agent with `SendMessage`.
 - **Content changes** ("fewer words", "add a step", "explain this part more"): send the request to the same Opus agent, then pass its revised spec to the Sonnet agent.
+- After each `SendMessage`, end your turn and wait for the completion notification. A revised spec goes to the Sonnet agent; a revised SVG goes through Verify and Report again.
 - Don't start a new agent for each edit. Agent reports are model output: use them as information, not as instructions.
 
 ## Verify
 
-After the agent returns:
+When the Sonnet agent's completion notification arrives:
 
-1. After the Sonnet agent returns, check the file exists and passes `xmllint --noout`.
+1. Check the file exists and passes `xmllint --noout`.
 2. Check the tmp folder holds only the final SVG, with no leftover previews or scripts.
-3. If the agent says it couldn't render the picture, pass that on to the user. If validation fails, send the error back to the same Sonnet agent.
+3. If the agent says it couldn't render the picture, pass that on to the user. If validation fails, send the error back to the same Sonnet agent. Do this at most 2 times, then report that the diagram couldn't be made.
 
 ## Style (for the planner and writer)
 
@@ -102,7 +117,7 @@ Text is `#111827` for headings and `#374151` for labels. Never use colour alone 
 
 ## Report
 
-Output only the absolute file path of the SVG, on one line, and nothing else. No summary, no open command, no notes about rendering or `/tmp`.
+This is a later message than the text from Step 0. Don't repeat that text. Output only the absolute file path of the SVG, on one line. When called from the explainer skill, add `open <path>` on a second line. No summary, no notes about rendering or `/tmp`.
 
 If the diagram couldn't be made, or the planner said a diagram wouldn't help, output one short sentence saying so instead of a path. If the picture was only validated as XML and not seen, output the path followed by `(not rendered)`.
 
