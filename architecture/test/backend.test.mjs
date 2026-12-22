@@ -5,6 +5,7 @@ import { extract } from '../extract.mjs';
 import { diffModels } from '../diff.mjs';
 import { R } from '../pages.mjs';
 import { FILES, writeFixture } from './plan5-fixture.mjs';
+import { assertEdgesClear } from './geometry.mjs';
 
 const config = {
   system: { id: 'sys', name: 'Demo', desc: 'Demo system' },
@@ -61,6 +62,7 @@ test('detects the Python backend, database, CDN, proxy and server scripts', () =
       for (const n of view.nodes)
         for (const o of view.nodes)
           if (n !== o) assert.ok(!(n.x < o.x + o.w && n.x + n.w > o.x && n.y < o.y + o.h && n.y + n.h > o.y), `${v.id}: ${n.id} overlaps ${o.id}`);
+      assertEdgesClear(view);
     }
   } finally {
     rmSync(root, { recursive: true, force: true });

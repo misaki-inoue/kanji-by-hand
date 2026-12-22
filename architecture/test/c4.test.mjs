@@ -7,6 +7,7 @@ import { extract } from '../extract.mjs';
 import { diffModels } from '../diff.mjs';
 import { R, interactivePage, staticPages, safeJson } from '../pages.mjs';
 import { summaryMarkdown } from '../summary.mjs';
+import { assertEdgesClear } from './geometry.mjs';
 
 const config = {
   system: { id: 'sys', name: 'Demo', desc: 'Demo system' },
@@ -127,6 +128,7 @@ test('every layer renders with no overlapping boxes and changes visible', () => 
           assert.ok(!overlap, `${v.id}: ${n.id} overlaps ${o.id}`);
         }
       }
+      assertEdgesClear(view);
       const svg = R.svg(view, { legend: true });
       assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'));
     }
