@@ -19,7 +19,7 @@
     {
       "id": "architecture",
       "name": "Architecture tooling",
-      "tech": "Node.js, no dependencies",
+      "tech": "Node.js, nothing to install",
       "dir": "architecture",
       "ext": [
         ".mjs",
