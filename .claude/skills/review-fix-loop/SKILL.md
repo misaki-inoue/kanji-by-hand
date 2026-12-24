@@ -25,6 +25,7 @@ Take these from the caller (ship-feature passes all of them) or work them out:
 - **TOOLS**: the absolute path of the `.claude` folder that holds `hooks/no-new-comments.py` and `skills/ship-feature/scripts/leak-scan.sh`.
 - **Mode**: standard or critical (sets the gate's model).
 - **Max rounds**: default 3.
+- **PR number**: from the caller or `gh pr view --json number`; none if the branch has no PR.
 
 This skill commits but does **not push**; the caller pushes. When run on its own, finish by telling the user the commits are local and offer to push. Before pushing, run the range checks and a `security-review`.
 
@@ -75,7 +76,7 @@ Stop looping when the round found no new important findings, the max round count
 
 ## Gate
 
-Run the `review-gate` skill with the base, worktree, DoD, build/test commands, `TOOLS`, mode and `<notes>/review-log.md`.
+Run the `review-gate` skill with the base, worktree, DoD, build/test commands, `TOOLS`, mode, PR number and `<notes>/review-log.md`. The gate agent posts its report and the review findings as a PR comment.
 
 - **PASS**: done.
 - **FAIL** with rounds left: treat its blocking items as Fix findings (they've already been judged, so skip triage), do one more round, and run the gate again. Run the gate at most twice.
@@ -83,4 +84,4 @@ Run the `review-gate` skill with the base, worktree, DoD, build/test commands, `
 
 ## Report
 
-Rounds run; findings fixed / dismissed / deferred / waiting for an answer (counts, plus the one-line reason for each dismissal); commits made; which fixes needed Opus; and the gate verdict with the path to `gate.md`.
+Rounds run; findings fixed / dismissed / deferred / waiting for an answer (counts, plus the one-line reason for each dismissal); commits made; which fixes needed Opus; and the gate verdict with the path to `gate.md` and the PR comment URL.
