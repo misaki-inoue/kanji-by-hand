@@ -18,10 +18,10 @@ Decided 2026-12-23 (MIS-40), when the product was renamed from kanji-by-hand to 
 
 | What | Old name | Final name |
 |---|---|---|
-| Site address | `kbh.<domain>` | `kbh.kanjisurasura.com` (the `kbh` label stays; the certificate is already issued for it) |
+| Site address | `kbh.<domain>` | `kanjisurasura.com` (no subdomain) |
 | Site bucket | `kbh-site` | `kanjisurasura-site` |
 | Backup bucket | `kbh-backups` | `kanjisurasura-backups` |
-| Guest progress in localStorage | `kbh:v1` | `kanjisurasura:v1` (the app copies existing `kbh:v1` progress on first load, on the same site address only; github.io progress does not reach `kbh.kanjisurasura.com`) |
+| Guest progress in localStorage | `kbh:v1` | `kanjisurasura:v1` (old progress is not copied: only local test data existed) |
 | Signed-in cache in localStorage | `kbh:v2:<uid>` | `kanjisurasura:v2:<uid>` |
 | Database roles | `kbh_owner`, `kbh_app` | `kanjisurasura_owner`, `kanjisurasura_app` |
 | Server folder and service | `/opt/kbh`, `kbh-api` | `/opt/kanjisurasura`, `kanjisurasura-api` |
@@ -43,9 +43,9 @@ The plan starts with the part the developer most wants to learn. **Week 1** move
    │  Vite SPA (vanilla JS) + GIS button (accounts.google.com/gsi/client)
    │  localStorage: kanjisurasura:v1 (guest) / kanjisurasura:v2:<uid> (signed-in cache)
    ▼
- CloudFront distribution  kbh.kanjisurasura.com   (PriceClass_200: includes Japan + Europe edges)
+ CloudFront distribution  kanjisurasura.com   (PriceClass_200: includes Japan + Europe edges)
    ├── default  /*      → S3 bucket kanjisurasura-site (private, Origin Access Control) [cached]
-   └── /api/*           → origin api-origin.kbh.kanjisurasura.com:443                   [CachingDisabled,
+   └── /api/*           → origin api-origin.kanjisurasura.com:443                   [CachingDisabled,
                            + custom header X-Origin-Verify: <secret>                     AllViewerExceptHostHeader]
                                    ▼
  EC2 t4g.micro (arm64, Ubuntu 24.04 LTS), ap-northeast-1, 1 AZ, Elastic IP, 20 GB gp3
@@ -56,7 +56,7 @@ The plan starts with the part the developer most wants to learn. **Week 1** move
    └── cron/systemd timers: nightly pg_dump → S3 → Backblaze B2; session cleanup
 ```
 
-**Why the API goes through CloudFront and not a separate `api.` host:** the cookie is set on `kbh.kanjisurasura.com`, the same origin as the SPA. That avoids CORS and avoids third-party-cookie problems in Safari/ITP. Users in Europe also terminate TLS at a nearby edge (Frankfurt/Paris/Amsterdam), and CloudFront keeps warm connections to the Tokyo origin over the AWS backbone.
+**Why the API goes through CloudFront and not a separate `api.` host:** the cookie is set on `kanjisurasura.com`, the same origin as the SPA. That avoids CORS and avoids third-party-cookie problems in Safari/ITP. Users in Europe also terminate TLS at a nearby edge (Frankfurt/Paris/Amsterdam), and CloudFront keeps warm connections to the Tokyo origin over the AWS backbone.
 
 ### Region choice for the box: **ap-northeast-1 (Tokyo)**, with eu-central-1 as the documented alternative
 
@@ -142,11 +142,11 @@ Later Postgres learning tasks (v1+, optional): a `kanjisurasura_stats` view usin
 | `DELETE /api/me` | delete user (cascade), clear cookie, write one line to the server log *without* email |
 | `GET /api/health` | `SELECT 1`, used by the Route 53 health check and deploys |
 
-All non-GET requests require `X-Requested-With: kanjisurasura` and an `Origin` matching `https://kbh.kanjisurasura.com` (CSRF). Rate limit: Caddy `rate_limit` is a plugin, so instead use a simple in-process token bucket on `/api/auth/*` (10/min/IP).
+All non-GET requests require `X-Requested-With: kanjisurasura` and an `Origin` matching `https://kanjisurasura.com` (CSRF). Rate limit: Caddy `rate_limit` is a plugin, so instead use a simple in-process token bucket on `/api/auth/*` (10/min/IP).
 
 ### Google sign-in (GIS + server-side verification)
 
-1. Google Cloud Console: an OAuth 2.0 Web Client ID with JS origins `https://kbh.kanjisurasura.com` and `http://localhost:5173`. Consent screen External, scopes `openid email` only, no logo (avoids brand verification), published to "In production".
+1. Google Cloud Console: an OAuth 2.0 Web Client ID with JS origins `https://kanjisurasura.com` and `http://localhost:5173`. Consent screen External, scopes `openid email` only, no logo (avoids brand verification), published to "In production".
 2. The SPA renders the **Sign in with Google button** (`ux_mode: 'popup'`). One Tap is optional and not relied on (FedCM changes).
 3. The callback POSTs the `credential` JWT to `/api/auth/google`. FastAPI calls `id_token.verify_oauth2_token(token, google.auth.transport.requests.Request(), CLIENT_ID)` (checks signature against Google certs, `aud`, `iss`, `exp`) and requires `email_verified`.
 4. Upsert `users` by `sub`, insert `sessions` row, set `__Host-sid=<random>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`.
@@ -203,8 +203,8 @@ Assumes **~12 h/week**, with Claude Code pairing. Hours include learning time fo
 
 | Phase | Calendar | Hours | Work | Milestone |
 |---|---|---|---|---|
-| **1. AWS foundations + static hosting** | Week 1 | 10 | AWS account hardening (root MFA, IAM Identity Center user, Budgets at $15/$25/$40, **upgrade to the Paid plan** so the Free-plan 6-month closure can never apply). Domain + Route 53 zone, ACM cert in **us-east-1**, S3 bucket + OAC, CloudFront PriceClass_200. GitHub Actions OIDC deploy of the **existing kanji app** | Current app live at `https://kbh.kanjisurasura.com`. GitHub Pages switched to a redirect |
-| **2. The box** | Weeks 2–3 | 22 | Launch t4g.micro Ubuntu 24.04 arm64 in the console. IAM instance profile (SSM core, CloudWatch agent, S3 put to backup prefix), IMDSv2 only, SG 80/443 only, no SSH key. `bootstrap.sh`: swap 2 GB, PGDG Postgres 17, Caddy, uv, Python 3.12, systemd units, `unattended-upgrades`. Elastic IP, `api-origin` A record, Caddy cert, CloudFront `/api/*` behaviour + origin header. FastAPI hello + `/api/health` via CloudFront. Alembic `0001_initial`. `deploy.sh` with release folders | `curl https://kbh.kanjisurasura.com/api/health` → `{"db":"ok"}` from Tokyo and from a European VPN exit |
+| **1. AWS foundations + static hosting** | Week 1 | 10 | AWS account hardening (root MFA, IAM Identity Center user, Budgets at $15/$25/$40, **upgrade to the Paid plan** so the Free-plan 6-month closure can never apply). Domain + Route 53 zone, ACM cert in **us-east-1**, S3 bucket + OAC, CloudFront PriceClass_200. GitHub Actions OIDC deploy of the **existing kanji app** | Current app live at `https://kanjisurasura.com`. GitHub Pages switched to a redirect |
+| **2. The box** | Weeks 2–3 | 22 | Launch t4g.micro Ubuntu 24.04 arm64 in the console. IAM instance profile (SSM core, CloudWatch agent, S3 put to backup prefix), IMDSv2 only, SG 80/443 only, no SSH key. `bootstrap.sh`: swap 2 GB, PGDG Postgres 17, Caddy, uv, Python 3.12, systemd units, `unattended-upgrades`. Elastic IP, `api-origin` A record, Caddy cert, CloudFront `/api/*` behaviour + origin header. FastAPI hello + `/api/health` via CloudFront. Alembic `0001_initial`. `deploy.sh` with release folders | `curl https://kanjisurasura.com/api/health` → `{"db":"ok"}` from Tokyo and from a European VPN exit |
 | **3. Accounts + sync** | Weeks 4–5 | 24 | GIS client setup, `/api/auth/*`, sessions, `/api/progress` GET/PUT with versioning, pytest suite (~25 tests incl. conflict cases). Client `auth.js`, `sync.js`, `merge.js`, migration dialog, sign-out. GitHub Actions API deploy via SSM Run Command | **Beta:** developer signs in on phone + laptop and sees identical progress. Two friends (one Tokyo, one Europe) invited |
 | **4. Ops + GDPR** | Weeks 6–7 | 14 | Backup timers + **restore drill** onto a scratch instance. B2 off-site copy (can slip to after v1 if time is tight, since the Phase 1 Paid-plan upgrade removes the account-closure risk it mainly guards against). CloudWatch alarms + auto-recover. Route 53 health check. DLM snapshots. Privacy notice (EN/JP), `/api/me/export`, `DELETE /api/me` + UI. Security checklist pass (SG, headers, cookie flags, `pg_hba`) | **Accounts launch:** open to all friends (<50) with sync, kanji only |
 | **5. Kana stage** | Weeks 7–8 | 16 (+6–8 if KanjiVG) | 2-hour animCJK spike first (see "Kana stage: data approach"). `extract_kana.py`, `data.js` kana levels/INFO/SIMILAR/92 words (~8 h, the biggest chunk), level chips + romaji in EN mode, Credits page. Kana progress syncs with no backend change, because it is just more characters in the same snapshot. Phone tests on iOS Safari + Android Chrome | **v1 (end of week 8):** every success criterion in the brief met |

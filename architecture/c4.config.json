@@ -42,7 +42,7 @@
     {
       "from": "dns",
       "to": "cdn",
-      "label": "Points kbh.<domain> to"
+      "label": "Points <domain> to"
     },
     {
       "from": "learner",

@@ -4,7 +4,6 @@ import { LEVELS, INFO, SENTENCES, SIMILAR, T } from './data.js';
 
 // ---------- state (localStorage) ----------
 const KEY = 'kanjisurasura:v1';
-const OLD_KEY = 'kbh:v1';
 const COLORS = ['#e8433a', '#2f8fd8', '#f39a1e', '#2aa25a', '#8e4fc6', '#f0742a', '#34495e', '#16a5a5', '#d63384', '#8a5a44'];
 const XP_KANJI = 10;
 const XP_QUOTA_BONUS = 20;
@@ -35,8 +34,7 @@ const defaults = () => ({
 let state = load();
 function load() {
   try {
-    const saved = localStorage.getItem(KEY) || localStorage.getItem(OLD_KEY) || '{}';
-    return { ...defaults(), ...JSON.parse(saved) };
+    return { ...defaults(), ...JSON.parse(localStorage.getItem(KEY) || '{}') };
   } catch {
     return defaults();
   }
