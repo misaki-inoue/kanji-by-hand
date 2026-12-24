@@ -121,7 +121,7 @@ The weights were: time to MVP 20, running cost 15, EC2/Postgres learning 13, tea
 **Why it fits this brief**
 - **Speed:** kana goes live on AWS around week 2, so the visible new feature ships early. Sync follows around week 7. That is slower than Plan 1, but Plan 1 only passes Plan 5 if speed is weighted at 35 or more.
 - **Cost:** about $16/month in Tokyo (or $15.05 in Frankfurt) sits well under the $30 target. Plan 1 could cost more than that once the two time zones are counted.
-- **Skills:** Python throughout, no Node or TypeScript. Infrastructure-as-code is deferred, so the learning load stays on EC2 and Postgres.
+- **Skills:** Python on the server, no Node or TypeScript there. (The frontend uses TypeScript; see the TypeScript addendum.) Infrastructure-as-code is deferred, so the learning load stays on EC2 and Postgres.
 - **Learning:** real EC2 and Postgres administration, the stated secondary goal.
 - **Users in two regions:** CloudFront terminates TLS near European users. Plan 5 is the only plan with a GDPR checklist.
 - **Resilience:** the SPA lives on S3, so a box outage doesn't take down the app.
@@ -173,6 +173,14 @@ Mitigations that apply to every plan:
 - Keep no long-lived AWS access keys on this Mac, which no longer gets security updates.
 - Turn on MFA for your AWS account.
 - Test Google sign-in on a phone, not on the Mac's older browsers.
+
+## Addendum: TypeScript for the frontend
+
+Decided on 2026-12-24, after the evaluation. The whole frontend will be TypeScript, and the backend stays Python. The existing `main.js` and `data.js` carry over into the real app, so they're converted first (MIS-43). The new modules (`auth.ts`, `sync.ts`, `merge.ts`) are then written in TypeScript.
+
+- **Why:** the progress snapshot, version conflicts and merge rules are where type checking helps most.
+- **Checking:** Vite strips types without checking them, so CI runs `tsc --noEmit` through a `typecheck` script.
+- **Cost:** the conversion (4 points in Linear) plus some extra learning in the accounts and sync phase. The hour estimates and plan scores haven't been recalculated.
 
 ## Risks & mitigations
 
