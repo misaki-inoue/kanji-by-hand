@@ -30,6 +30,8 @@ Linear is the source of truth for what to build and what state it is in. GitHub 
 
 Pass the model with the Agent tool's `model` parameter (`"opus"`, `"fable"`, `"sonnet"`). The `feature-implementer` agent is already set to Sonnet.
 
+If Fable is unavailable (for example, out of credits), use Opus for the planner and the gate, tell the user, and say in the final report which stages ran on Opus instead.
+
 ## Ground rules
 
 - **Nothing reaches GitHub without checks.** Before every commit: the comment check and the leak scan on staged changes. Before every push: both again on the unpushed range, plus a security review. Commits stay local until those pass.
@@ -187,7 +189,7 @@ Run the `review-fix-loop` skill with the base (`origin/<default>`), the worktree
 
 ## Stage 9: Update the PR body again
 
-Same as stage 7, with a Review section: rounds run, findings fixed and dismissed (with reasons), the gate verdict and the security review result.
+Same as stage 7, with a Review section that is only a summary, in a few lines: rounds run, counts of findings fixed and dismissed, the gate verdict with the short SHA it checked, a link to the gate's PR comment, and the security review result. The details (check table, evidence, each finding and dismissal reason) stay in that comment, which the gate agent posts itself. If commits were added after the SHA it checked, say so.
 
 Findings that are real but out of scope (and anything the plan deferred) go to Linear, not into this PR. List them for the user and, with their OK, create each with `save_issue` in the same project and milestone (or none, if unclear), with the PR as the source.
 
