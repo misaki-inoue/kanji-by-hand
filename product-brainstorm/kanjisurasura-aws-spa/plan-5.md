@@ -12,6 +12,22 @@
 
 ---
 
+## Names
+
+Decided 2026-12-23 and 2026-12-24 (MIS-40), when the product was renamed from kanji-by-hand to kanjisurasura.
+
+| What | Old name | Final name |
+|---|---|---|
+| Site address | `kbh.<domain>` | `kanjisurasura.com` (no subdomain) |
+| Site bucket | `kbh-site` | `kanjisurasura-site` |
+| Backup bucket | `kbh-backups` | `kanjisurasura-backups` |
+| Guest progress in localStorage | `kbh:v1` | `kanjisurasura:v1` (old progress is not copied: only local test data existed) |
+| Signed-in cache in localStorage | `kbh:v2:<uid>` | `kanjisurasura:v2:<uid>` |
+| Database roles | `kbh_owner`, `kbh_app` | `kanjisurasura_owner`, `kanjisurasura_app` |
+| Server folder and service | `/opt/kbh`, `kbh-api` | `/opt/kanjisurasura`, `kanjisurasura-api` |
+
+---
+
 ## Approach summary
 
 The plan starts with the part the developer most wants to learn. **Week 1** moves the existing app from GitHub Pages to **S3 + CloudFront** (price class 200, so both Tokyo and European edges serve the static files) and sets up the AWS account properly. **Weeks 2–7** build the backend. One **t4g.micro EC2 instance in ap-northeast-1** runs **self-installed PostgreSQL 17** and a **Python 3.12 FastAPI** app (uvicorn, psycopg 3, Alembic). **Caddy** with Let's Encrypt sits in front. CloudFront forwards `/api/*` to the box so the session cookie stays same-origin. Sign-in uses **Google Identity Services**: the ID token is verified server-side with the `google-auth` library, and sessions are stored in Postgres. Sync is deliberately simple: one JSON **snapshot per user with an integer version** (optimistic concurrency, merge on conflict). There is no event log. **Weeks 7–8** add the hiragana/katakana stage: a 2-hour spike checks whether animCJK's Japanese kana data drops straight into the existing tracer (KanjiVG is the fallback), then the 92 kana become two new `LEVELS` entries, and their progress syncs through the same snapshot with no backend change. Infrastructure starts in the console with a `bootstrap.sh` kept in git. Terraform or CDK-in-Python is a later learning task, not a launch blocker. Ops is basic but real: `pg_dump` to S3 plus an encrypted off-AWS copy, unattended security upgrades, SSM Session Manager instead of SSH, CloudWatch alarms, AWS Budgets, and a short GDPR checklist. The developer never has to learn Node beyond running `npm run build`.
@@ -25,12 +41,12 @@ The plan starts with the part the developer most wants to learn. **Week 1** move
 ```
  Phone / laptop (Tokyo, Europe)
    │  Vite SPA (vanilla JS) + GIS button (accounts.google.com/gsi/client)
-   │  localStorage: kbh:v1 (guest) / kbh:v2:<uid> (signed-in cache)
+   │  localStorage: kanjisurasura:v1 (guest) / kanjisurasura:v2:<uid> (signed-in cache)
    ▼
- CloudFront distribution  kbh.example.com   (PriceClass_200: includes Japan + Europe edges)
-   ├── default  /*      → S3 bucket kbh-site (private, Origin Access Control)       [cached]
-   └── /api/*           → origin api-origin.kbh.example.com:443                     [CachingDisabled,
-                           + custom header X-Origin-Verify: <secret>                 AllViewerExceptHostHeader]
+ CloudFront distribution  kanjisurasura.com   (PriceClass_200: includes Japan + Europe edges)
+   ├── default  /*      → S3 bucket kanjisurasura-site (private, Origin Access Control) [cached]
+   └── /api/*           → origin api-origin.kanjisurasura.com:443                       [CachingDisabled,
+                           + custom header X-Origin-Verify: <secret>                     AllViewerExceptHostHeader]
                                    ▼
  EC2 t4g.micro (arm64, Ubuntu 24.04 LTS), ap-northeast-1, 1 AZ, Elastic IP, 20 GB gp3
    ├── Caddy 2 (:80/:443, Let's Encrypt cert, rejects requests without X-Origin-Verify)
@@ -40,7 +56,7 @@ The plan starts with the part the developer most wants to learn. **Week 1** move
    └── cron/systemd timers: nightly pg_dump → S3 → Backblaze B2; session cleanup
 ```
 
-**Why the API goes through CloudFront and not a separate `api.` host:** the cookie is set on `kbh.example.com`, the same origin as the SPA. That avoids CORS and avoids third-party-cookie problems in Safari/ITP. Users in Europe also terminate TLS at a nearby edge (Frankfurt/Paris/Amsterdam), and CloudFront keeps warm connections to the Tokyo origin over the AWS backbone.
+**Why the API goes through CloudFront and not a separate `api.` host:** the cookie is set on `kanjisurasura.com`, the same origin as the SPA. That avoids CORS and avoids third-party-cookie problems in Safari/ITP. Users in Europe also terminate TLS at a nearby edge (Frankfurt/Paris/Amsterdam), and CloudFront keeps warm connections to the Tokyo origin over the AWS backbone.
 
 ### Region choice for the box: **ap-northeast-1 (Tokyo)**, with eu-central-1 as the documented alternative
 
@@ -60,11 +76,11 @@ The plan starts with the part the developer most wants to learn. **Week 1** move
 
 ### Tech stack
 
-- **Frontend:** existing Vite 8 + vanilla JS. New modules: `src/auth.js` (GIS button, `/api/me`), `src/sync.js` (pull/push/merge), `src/merge.js` (pure functions, unit-tested with Vitest *or* with a tiny Python port; *assumption:* Vitest is acceptable as "running JS tests", not learning Node). `vite.config.js` `base` changes from `/kanji-by-hand/` to `/`.
+- **Frontend:** existing Vite 8 + vanilla JS. New modules: `src/auth.js` (GIS button, `/api/me`), `src/sync.js` (pull/push/merge), `src/merge.js` (pure functions, unit-tested with Vitest *or* with a tiny Python port; *assumption:* Vitest is acceptable as "running JS tests", not learning Node). `vite.config.js` builds with a relative `base` (`./`), and the AWS deploy passes `--base=/`.
 - **Backend (Python):** Python 3.12, **FastAPI**, **uvicorn**, **psycopg 3** + `psycopg_pool` (raw SQL; the schema is tiny and writing SQL is the Postgres learning goal), **Alembic** (migrations as `op.execute("""SQL""")`, SQLAlchemy only as Alembic's engine), **pydantic v2** (request validation, 64 KB snapshot cap), **google-auth** (`google.oauth2.id_token.verify_oauth2_token`), **uv** for dependency/venv management, **pytest** + `httpx` test client against a real Postgres (GitHub Actions `services: postgres:17`).
 - **Edge/proxy:** Caddy 2 from the official apt repo. ~15-line `Caddyfile`: `reverse_proxy 127.0.0.1:8000`, header-matcher on `X-Origin-Verify`, security headers, access log rotated at 14 days.
-- **Database:** PostgreSQL 17 from the PGDG apt repo. `shared_buffers=128MB`, `work_mem=4MB`, `max_connections=20`, `listen_addresses='localhost'`, `scram-sha-256`. App role `kbh_app` (DML only), migration role `kbh_owner`.
-- **CI/CD:** GitHub Actions with **OIDC → IAM role** (no long-lived keys). The site job runs `npm ci && npm run build` → `aws s3 sync dist/ s3://kbh-site --delete` (hashed assets `Cache-Control: max-age=31536000, immutable`, `index.html` `no-cache`) → `cloudfront create-invalidation /index.html`. The API job runs pytest → `aws ssm send-command` → `/opt/kbh/deploy.sh <git-sha>` (git fetch, `uv sync --frozen`, `alembic upgrade head`, `systemctl restart kbh-api`, curl `/api/health`).
+- **Database:** PostgreSQL 17 from the PGDG apt repo. `shared_buffers=128MB`, `work_mem=4MB`, `max_connections=20`, `listen_addresses='localhost'`, `scram-sha-256`. App role `kanjisurasura_app` (DML only), migration role `kanjisurasura_owner`.
+- **CI/CD:** GitHub Actions with **OIDC → IAM role** (no long-lived keys). The site job runs `npm ci && npm run build` → `aws s3 sync dist/ s3://kanjisurasura-site --delete` (hashed assets `Cache-Control: max-age=31536000, immutable`, `index.html` `no-cache`) → `cloudfront create-invalidation /index.html`. The API job runs pytest → `aws ssm send-command` → `/opt/kanjisurasura/deploy.sh <git-sha>` (git fetch, `uv sync --frozen`, `alembic upgrade head`, `systemctl restart kanjisurasura-api`, curl `/api/health`).
 
 ### Postgres schema sketch
 
@@ -91,7 +107,7 @@ CREATE INDEX sessions_expires_idx ON sessions(expires_at);
 CREATE TABLE progress (
   user_id         bigint      PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   version         integer     NOT NULL DEFAULT 1,     -- optimistic concurrency token
-  schema_version  smallint    NOT NULL DEFAULT 2,     -- shape of `data` (kbh:v1 → 2 adds kana levels)
+  schema_version  smallint    NOT NULL DEFAULT 2,     -- shape of `data` (kanjisurasura:v1 → 2 adds kana levels)
   data            jsonb       NOT NULL,               -- {lang, quota, level, xp, streak, lastComplete,
                                                       --  mastered[], wrong[], day{date,set,done,memo}}
   updated_at      timestamptz NOT NULL DEFAULT now(),
@@ -111,7 +127,7 @@ CREATE INDEX progress_history_user_idx ON progress_history(user_id, version DESC
 -- trigger AFTER UPDATE ON progress inserts OLD row; nightly job keeps newest 20 per user.
 ```
 
-Later Postgres learning tasks (v1+, optional): a `kbh_stats` view using `jsonb_array_length(data->'mastered')`, `pg_stat_statements`, a practice `pg_upgradecluster` drill, and normalising `mastered` into a table if per-kanji history is ever wanted.
+Later Postgres learning tasks (v1+, optional): a `kanjisurasura_stats` view using `jsonb_array_length(data->'mastered')`, `pg_stat_statements`, a practice `pg_upgradecluster` drill, and normalising `mastered` into a table if per-kanji history is ever wanted.
 
 ### API surface (8 endpoints)
 
@@ -126,11 +142,11 @@ Later Postgres learning tasks (v1+, optional): a `kbh_stats` view using `jsonb_a
 | `DELETE /api/me` | delete user (cascade), clear cookie, write one line to the server log *without* email |
 | `GET /api/health` | `SELECT 1`, used by the Route 53 health check and deploys |
 
-All non-GET requests require `X-Requested-With: kbh` and an `Origin` matching `https://kbh.example.com` (CSRF). Rate limit: Caddy `rate_limit` is a plugin, so instead use a simple in-process token bucket on `/api/auth/*` (10/min/IP).
+All non-GET requests require `X-Requested-With: kanjisurasura` and an `Origin` matching `https://kanjisurasura.com` (CSRF). Rate limit: Caddy `rate_limit` is a plugin, so instead use a simple in-process token bucket on `/api/auth/*` (10/min/IP).
 
 ### Google sign-in (GIS + server-side verification)
 
-1. Google Cloud Console: an OAuth 2.0 Web Client ID with JS origins `https://kbh.example.com` and `http://localhost:5173`. Consent screen External, scopes `openid email` only, no logo (avoids brand verification), published to "In production".
+1. Google Cloud Console: an OAuth 2.0 Web Client ID with JS origins `https://kanjisurasura.com` and `http://localhost:5173`. Consent screen External, scopes `openid email` only, no logo (avoids brand verification), published to "In production".
 2. The SPA renders the **Sign in with Google button** (`ux_mode: 'popup'`). One Tap is optional and not relied on (FedCM changes).
 3. The callback POSTs the `credential` JWT to `/api/auth/google`. FastAPI calls `id_token.verify_oauth2_token(token, google.auth.transport.requests.Request(), CLIENT_ID)` (checks signature against Google certs, `aud`, `iss`, `exp`) and requires `email_verified`.
 4. Upsert `users` by `sub`, insert `sessions` row, set `__Host-sid=<random>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`.
@@ -155,10 +171,10 @@ All non-GET requests require `X-Requested-With: kbh` and an `Origin` matching `h
 ### How localStorage progress migrates
 
 1. On the first successful sign-in, the client does `GET /api/progress`.
-2. **404 (new account) and local `kbh:v1` has progress:** `PUT` with `base_version: 0`, so the server inserts it. A toast says "Your progress on this device is now saved to your account."
+2. **404 (new account) and local `kanjisurasura:v1` has progress:** `PUT` with `base_version: 0`, so the server inserts it. A toast says "Your progress on this device is now saved to your account."
 3. **Server has data and local has data that differs:** a one-time dialog offers *Merge (recommended) / Use account progress / Use this device's progress*. Merge uses the same `merge()` as conflict handling.
-4. After success, write the cache to `kbh:v2:<userId>`, and copy the original to `kbh:v1:backup:<date>` (removed after 30 days) so a bad migration is reversible. Then mark `kbh:v1` as migrated so it isn't offered again.
-5. Sign-out clears `kbh:v2:*` and the user returns to a fresh guest state. That matters on shared devices.
+4. After success, write the cache to `kanjisurasura:v2:<userId>`, and copy the original to `kanjisurasura:v1:backup:<date>` (removed after 30 days) so a bad migration is reversible. Then mark `kanjisurasura:v1` as migrated so it isn't offered again.
+5. Sign-out clears `kanjisurasura:v2:*` and the user returns to a fresh guest state. That matters on shared devices.
 6. Schema upgrade v1 → v2 is a pure function `upgrade(data)` on both sides (JS client, and Python in Alembic data migration if ever needed). For kana the shape doesn't change: kana code points just appear in `mastered`/`wrong` (カ U+30AB ≠ 力 U+529B, ロ ≠ 口, ニ ≠ 二, so there are no collisions).
 
 ### Kana stage: data approach
@@ -187,8 +203,8 @@ Assumes **~12 h/week**, with Claude Code pairing. Hours include learning time fo
 
 | Phase | Calendar | Hours | Work | Milestone |
 |---|---|---|---|---|
-| **1. AWS foundations + static hosting** | Week 1 | 10 | AWS account hardening (root MFA, IAM Identity Center user, Budgets at $15/$25/$40, **upgrade to the Paid plan** so the Free-plan 6-month closure can never apply). Domain + Route 53 zone, ACM cert in **us-east-1**, S3 bucket + OAC, CloudFront PriceClass_200. GitHub Actions OIDC deploy of the **existing kanji app** | Current app live at `https://kbh.example.com`. GitHub Pages switched to a redirect |
-| **2. The box** | Weeks 2–3 | 22 | Launch t4g.micro Ubuntu 24.04 arm64 in the console. IAM instance profile (SSM core, CloudWatch agent, S3 put to backup prefix), IMDSv2 only, SG 80/443 only, no SSH key. `bootstrap.sh`: swap 2 GB, PGDG Postgres 17, Caddy, uv, Python 3.12, systemd units, `unattended-upgrades`. Elastic IP, `api-origin` A record, Caddy cert, CloudFront `/api/*` behaviour + origin header. FastAPI hello + `/api/health` via CloudFront. Alembic `0001_initial`. `deploy.sh` with release folders | `curl https://kbh.example.com/api/health` → `{"db":"ok"}` from Tokyo and from a European VPN exit |
+| **1. AWS foundations + static hosting** | Week 1 | 10 | AWS account hardening (root MFA, IAM Identity Center user, Budgets at $15/$25/$40, **upgrade to the Paid plan** so the Free-plan 6-month closure can never apply). Domain + Route 53 zone, ACM cert in **us-east-1**, S3 bucket + OAC, CloudFront PriceClass_200. GitHub Actions OIDC deploy of the **existing kanji app** | Current app live at `https://kanjisurasura.com`. GitHub Pages switched to a redirect |
+| **2. The box** | Weeks 2–3 | 22 | Launch t4g.micro Ubuntu 24.04 arm64 in the console. IAM instance profile (SSM core, CloudWatch agent, S3 put to backup prefix), IMDSv2 only, SG 80/443 only, no SSH key. `bootstrap.sh`: swap 2 GB, PGDG Postgres 17, Caddy, uv, Python 3.12, systemd units, `unattended-upgrades`. Elastic IP, `api-origin` A record, Caddy cert, CloudFront `/api/*` behaviour + origin header. FastAPI hello + `/api/health` via CloudFront. Alembic `0001_initial`. `deploy.sh` with release folders | `curl https://kanjisurasura.com/api/health` → `{"db":"ok"}` from Tokyo and from a European VPN exit |
 | **3. Accounts + sync** | Weeks 4–5 | 24 | GIS client setup, `/api/auth/*`, sessions, `/api/progress` GET/PUT with versioning, pytest suite (~25 tests incl. conflict cases). Client `auth.js`, `sync.js`, `merge.js`, migration dialog, sign-out. GitHub Actions API deploy via SSM Run Command | **Beta:** developer signs in on phone + laptop and sees identical progress. Two friends (one Tokyo, one Europe) invited |
 | **4. Ops + GDPR** | Weeks 6–7 | 14 | Backup timers + **restore drill** onto a scratch instance. B2 off-site copy (can slip to after v1 if time is tight, since the Phase 1 Paid-plan upgrade removes the account-closure risk it mainly guards against). CloudWatch alarms + auto-recover. Route 53 health check. DLM snapshots. Privacy notice (EN/JP), `/api/me/export`, `DELETE /api/me` + UI. Security checklist pass (SG, headers, cookie flags, `pg_hba`) | **Accounts launch:** open to all friends (<50) with sync, kanji only |
 | **5. Kana stage** | Weeks 7–8 | 16 (+6–8 if KanjiVG) | 2-hour animCJK spike first (see "Kana stage: data approach"). `extract_kana.py`, `data.js` kana levels/INFO/SIMILAR/92 words (~8 h, the biggest chunk), level chips + romaji in EN mode, Credits page. Kana progress syncs with no backend change, because it is just more characters in the same snapshot. Phone tests on iOS Safari + Android Chrome | **v1 (end of week 8):** every success criterion in the brief met |
@@ -225,16 +241,16 @@ No containers are built or shipped. Everything runs directly on the box and is m
 | Piece | Installed by `bootstrap.sh` | Runs as |
 |---|---|---|
 | PostgreSQL 17 | PGDG apt package | `postgresql.service` |
-| FastAPI | `uv` + Python 3.12, app in `/opt/kbh/releases/<git-sha>/` | `kbh-api.service` (uvicorn on 127.0.0.1:8000) |
+| FastAPI | `uv` + Python 3.12, app in `/opt/kanjisurasura/releases/<git-sha>/` | `kanjisurasura-api.service` (uvicorn on 127.0.0.1:8000) |
 | Caddy | official apt package | `caddy.service` (TLS, reverse proxy to uvicorn) |
 
 **Site deploy** (GitHub Actions on push to `main`): `npm ci && npm run build`, then `aws s3 sync`, then a CloudFront invalidation. It authenticates with OIDC, so no AWS keys are stored anywhere.
 
 **API deploy** (GitHub Actions, after pytest passes):
-1. Authenticate with OIDC, then run `aws ssm send-command` to call `/opt/kbh/deploy.sh <git-sha>`.
+1. Authenticate with OIDC, then run `aws ssm send-command` to call `/opt/kanjisurasura/deploy.sh <git-sha>`.
 2. `deploy.sh` fetches that commit into a new `releases/<git-sha>/` folder and runs `uv sync --frozen` there. Packages install on the box itself, so the arm64 (Graviton) versus Intel-Mac difference never comes up.
 3. It runs `alembic upgrade head`.
-4. It switches the `/opt/kbh/current` symlink to the new release and runs `systemctl restart kbh-api`.
+4. It switches the `/opt/kanjisurasura/current` symlink to the new release and runs `systemctl restart kanjisurasura-api`.
 5. It checks `curl /api/health`. If that fails, it switches the symlink back and restarts again.
 6. It keeps the last 5 releases.
 
@@ -268,7 +284,7 @@ Region **ap-northeast-1** unless stated. Prices are **assumptions to verify** wi
 | **Amazon EBS** | gp3 20 GB root (3,000 IOPS / 125 MB/s baseline included) | ap-northeast-1 | ~$1.9 |
 | **Public IPv4 address** (Elastic IP, attached) | $0.005/h per public IPv4, charged even when in use | ap-northeast-1 | **~$3.65** |
 | **EBS snapshots** via Data Lifecycle Manager | daily, keep 7, incremental (~1–2 GB billed) | ap-northeast-1 | ~$0.10 |
-| **Amazon S3** | Standard: `kbh-site` (~5 MB) + `kbh-backups` (lifecycle: 35-day expiry) | ap-northeast-1 | <$0.05 |
+| **Amazon S3** | Standard: `kanjisurasura-site` (~5 MB) + `kanjisurasura-backups` (lifecycle: 35-day expiry) | ap-northeast-1 | <$0.05 |
 | **Amazon CloudFront** | pay-as-you-go **always-free tier** (1 TB out, 10 M requests/month), PriceClass_200 (*or the $0 flat-rate Free plan if available on the account; verify its limits*) | global | $0 |
 | **AWS Certificate Manager** | public cert for CloudFront | **us-east-1** (required) | $0 |
 | **Amazon Route 53** | 1 hosted zone + 1 health check on an AWS endpoint + domain registration (.com) | global | $0.50 + $0.50 + ~$1.25 ($15/yr) |
@@ -305,7 +321,7 @@ Region **ap-northeast-1** unless stated. Prices are **assumptions to verify** wi
 - **Access:** SSM Session Manager only (no port 22, no key pair). Session logs go to CloudWatch Logs (7-day retention).
 - **Patching:** `unattended-upgrades` (security pocket) with `Automatic-Reboot "true"` at 21:00 UTC. Monthly 15-minute manual check: `apt list --upgradable`, Caddy and Postgres minor versions, `uv lock --upgrade` for FastAPI/google-auth (Dependabot on the repo helps).
 - **Backups:**
-  1. systemd timer 03:00 JST runs `pg_dump -Fc` (≈ KB-sized) to `s3://kbh-backups/daily/`, 35-day lifecycle
+  1. systemd timer 03:00 JST runs `pg_dump -Fc` (≈ KB-sized) to `s3://kanjisurasura-backups/daily/`, 35-day lifecycle
   2. the same file `age`-encrypted and uploaded to B2 with `rclone`, 35-day lifecycle
   3. DLM daily EBS snapshots, keep 7
   4. **Restore drill** in Phase 4 and then quarterly: new instance + `bootstrap.sh` + `pg_restore`, target < 45 min

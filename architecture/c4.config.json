@@ -1,7 +1,7 @@
 {
   "system": {
-    "id": "kanji-by-hand",
-    "name": "Kanji by Hand",
+    "id": "kanjisurasura",
+    "name": "Kanji Surasura",
     "desc": "Phone-first web app for practising handwritten kanji by Kanji Kentei level."
   },
   "people": [
@@ -42,7 +42,7 @@
     {
       "from": "dns",
       "to": "cdn",
-      "label": "Points kbh.<domain> to"
+      "label": "Points <domain> to"
     },
     {
       "from": "learner",

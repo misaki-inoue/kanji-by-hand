@@ -1,4 +1,4 @@
-# kanji-by-hand
+# kanjisurasura
 
 A phone-first web app for practicing handwritten kanji by 漢検 (Kanji Kentei) level. It's a local-only mockup.
 
@@ -12,7 +12,7 @@ A phone-first web app for practicing handwritten kanji by 漢検 (Kanji Kentei) 
 
 ## Live demo
 
-https://misaki-inoue.github.io/kanji-by-hand/ (open it on your phone). Every push to `main` redeploys it through GitHub Actions (`.github/workflows/deploy.yml`).
+https://misaki-inoue.github.io/kanjisurasura/ (open it on your phone). Every push to `main` redeploys it through GitHub Actions (`.github/workflows/deploy.yml`).
 
 ## Run locally
 

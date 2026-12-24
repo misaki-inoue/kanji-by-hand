@@ -5,14 +5,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Repository layout
 
 - `kanji-app/`: the app. It's a phone-first Vite + vanilla JS SPA for practising handwritten kanji by 漢検 level. It runs locally only, with no server or accounts.
-- `mockup-brainstorm/`, `product-brainstorm/`: planning output from the repo's own skills. `product-brainstorm/kanji-by-hand-aws-spa/report.md` is the current roadmap: move to AWS (S3 + CloudFront, then FastAPI + PostgreSQL on EC2), add Google sign-in, sync progress across devices, and add a hiragana/katakana stage. Read it before starting work in that direction.
+- `mockup-brainstorm/`, `product-brainstorm/`: planning output from the repo's own skills. `product-brainstorm/kanjisurasura-aws-spa/report.md` is the current roadmap: move to AWS (S3 + CloudFront, then FastAPI + PostgreSQL on EC2), add Google sign-in, sync progress across devices, and add a hiragana/katakana stage. Read it before starting work in that direction.
 - `.claude/`: project skills (`ship-feature`, `review-fix-loop`, `review-gate`, `mockup-brainstorm`, `product-brainstorm`), the `feature-implementer` subagent, and hooks. `ship-feature` and `product-brainstorm` read from and write to Linear.
 
 ## Project management (Linear)
 
 Linear is where work is planned and tracked. GitHub holds code and PRs only; don't open GitHub issues.
 
-- Team `MIS`, project `kanji-by-hand`. The roadmap in `plan-5.md` is split into milestones M1–M6, and each issue belongs to one milestone.
+- Team `MIS`, project `kanjisurasura`. The roadmap in `plan-5.md` is split into milestones M1–M6, and each issue belongs to one milestone.
 - An issue has a `Done when` list (the Definition of Done) and a `Review` line naming the C4 element it touches and the e2e test that proves it. Read both before planning.
 - Estimates are points on a 1/2/3/5/8 scale (XS/S/M/L/XL). They are relative sizes, not hours.
 - Branches are named `feat/mis-<n>-<short-title>`, with no personal prefix. Linear's own `gitBranchName` includes part of the user's email, so don't use it.
@@ -26,8 +26,8 @@ Run all of these from `kanji-app/`:
 ```bash
 npm install
 npm run dev       # predev copies stroke data, then runs Vite with --host on :5173
-npm run build     # prebuild copies stroke data, then builds to dist/ with base /kanji-by-hand/
-npm run preview   # serves the production build under /kanji-by-hand/
+npm run build     # prebuild copies stroke data, then builds to dist/ with relative URLs, so it works under any path
+npm run preview   # serves the production build at /
 npm run strokes   # only copies stroke JSON into public/strokes/
 ```
 
@@ -35,7 +35,7 @@ The project has no test suite, linter or formatter. To check a change, run `npm 
 
 ## Main features
 
-The app is a mockup for now. Its architecture will be replaced by something like Plan 5 in `product-brainstorm/kanji-by-hand-aws-spa/` (`plan-5.md`, `report.md`), but that plan may still change. An architecture section will be added here once that work is implemented.
+The app is a mockup for now. Its architecture will be replaced by something like Plan 5 in `product-brainstorm/kanjisurasura-aws-spa/` (`plan-5.md`, `report.md`), but that plan may still change. An architecture section will be added here once that work is implemented.
 
 - **Levels:** 漢検 levels, starting at 10級 (all 80 grade-1 kanji). Higher levels are shown locked.
 - **Stroke-order practice:** each kanji shows a diagram with colored, numbered strokes. The trace box then shows one stroke at a time, and the next one appears once you trace it. There's no handwriting recognition.

@@ -209,6 +209,6 @@ Linear is the project tracker, so the plan's phases become milestones and its ta
    - `**Review:**` the architecture element it touches (C4 container or component, if the project keeps a C4 model) and the end-to-end test that proves it, or "none" with a reason
 7. **Estimates:** call `save_issue` with `estimate` using the points scale 1/2/3/5/8 (XS/S/M/L/XL), as relative sizes. Test one issue first; if the team's estimate scale rejects the value, ask the user which scale to use. Don't put hours in the field.
 8. Mark optional or droppable work with low priority and say so in its description, and mark risk spikes high priority and say they can be pulled forward.
-9. Don't put names, emails, account IDs or secrets in Linear issues. Use placeholders such as `kbh.<domain>`.
+9. Don't put names, emails, account IDs or secrets in Linear issues. Use placeholders such as `<domain>`.
 
 Finish by giving the user the project link, the milestone table (name, hours, target date) and the assumptions that affect dates. Tell them `ship-feature` can take any of these issues from here, for example "ship MIS-12".

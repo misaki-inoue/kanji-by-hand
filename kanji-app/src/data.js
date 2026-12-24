@@ -57,7 +57,7 @@ export const SENTENCES = [
 
 export const T = {
   jp: {
-    title: '手書き漢字',
+    title: '漢字すらすら',
     today: '今日の漢字',
     quota: '1日のノルマ',
     level: '漢検レベル',
@@ -114,7 +114,7 @@ export const T = {
     cancel: 'キャンセル',
   },
   en: {
-    title: 'Kanji by Hand',
+    title: 'Kanji Surasura',
     today: "Today's kanji",
     quota: 'Daily goal',
     level: 'Kanken level',

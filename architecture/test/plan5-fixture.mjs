@@ -35,11 +35,11 @@ export const FILES = {
   'api/alembic/env.py': 'config = None\n',
   'api/alembic/versions/0001_initial.py': MIGRATION_1,
   'api/tests/test_health.py': 'def test_health():\n    assert True\n',
-  'infra/Caddyfile': 'kbh.example.com {\n  reverse_proxy 127.0.0.1:8000\n}\n',
+  'infra/Caddyfile': 'example.com {\n  reverse_proxy 127.0.0.1:8000\n}\n',
   'infra/bootstrap.sh': '#!/bin/bash\napt-get install -y postgresql-17 caddy\n',
-  'infra/deploy.sh': '#!/bin/bash\nuv sync --frozen\nalembic upgrade head\nsystemctl restart kbh-api\npg_dump kbh > /tmp/x\n',
-  '.github/workflows/site.yml': 'name: Site\non:\n  push:\njobs:\n  site:\n    runs-on: x\n    steps:\n      - run: npm ci && npm run build\n      - run: aws s3 sync dist/ s3://kbh-site --delete\n      - run: aws cloudfront create-invalidation --paths /index.html\n',
-  '.github/workflows/api.yml': 'name: API\non:\n  push:\njobs:\n  api:\n    runs-on: x\n    steps:\n      - run: uv run pytest\n      - run: aws ssm send-command --parameters commands=/opt/kbh/deploy.sh\n'
+  'infra/deploy.sh': '#!/bin/bash\nuv sync --frozen\nalembic upgrade head\nsystemctl restart kanjisurasura-api\npg_dump kanjisurasura > /tmp/x\n',
+  '.github/workflows/site.yml': 'name: Site\non:\n  push:\njobs:\n  site:\n    runs-on: x\n    steps:\n      - run: npm ci && npm run build\n      - run: aws s3 sync dist/ s3://kanjisurasura-site --delete\n      - run: aws cloudfront create-invalidation --paths /index.html\n',
+  '.github/workflows/api.yml': 'name: API\non:\n  push:\njobs:\n  api:\n    runs-on: x\n    steps:\n      - run: uv run pytest\n      - run: aws ssm send-command --parameters commands=/opt/kanjisurasura/deploy.sh\n'
 };
 
 export function writeFixture(files, prefix = 'c4-plan5-') {
