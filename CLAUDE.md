@@ -33,9 +33,13 @@ npm run strokes   # only copies stroke JSON into public/strokes/
 
 The project has no test suite, linter or formatter. To check a change, run `npm run build` and try the app in the browser's phone emulation.
 
+## Frontend language
+
+The whole frontend will be TypeScript (`strict`). `main.js` and `data.js` are still JavaScript until MIS-43 converts them; don't convert them as part of other work. Write new frontend modules in TypeScript, such as the planned `auth.ts`, `sync.ts` and `merge.ts`. Vite strips types without checking them, so MIS-43 also adds `tsconfig.json` and a `typecheck` script (`tsc --noEmit`). CI already runs that script when it exists. The backend is Python.
+
 ## Main features
 
-The app is a mockup for now. Its architecture will be replaced by something like Plan 5 in `product-brainstorm/kanjisurasura-aws-spa/` (`plan-5.md`, `report.md`), but that plan may still change. An architecture section will be added here once that work is implemented.
+The app is a local-only mockup for now. The real app builds on this frontend code and adds hosting, accounts and sync along the lines of Plan 5 in `product-brainstorm/kanjisurasura-aws-spa/` (`plan-5.md`, `report.md`), but that plan may still change. An architecture section will be added here once that work is implemented.
 
 - **Levels:** 漢検 levels, starting at 10級 (all 80 grade-1 kanji). Higher levels are shown locked.
 - **Stroke-order practice:** each kanji shows a diagram with colored, numbered strokes. The trace box then shows one stroke at a time, and the next one appears once you trace it. There's no handwriting recognition.

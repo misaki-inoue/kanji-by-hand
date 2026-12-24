@@ -40,7 +40,7 @@ The plan starts with the part the developer most wants to learn. **Week 1** move
 
 ```
  Phone / laptop (Tokyo, Europe)
-   │  Vite SPA (vanilla JS) + GIS button (accounts.google.com/gsi/client)
+   │  Vite SPA (TypeScript) + GIS button (accounts.google.com/gsi/client)
    │  localStorage: kanjisurasura:v1 (guest) / kanjisurasura:v2:<uid> (signed-in cache)
    ▼
  CloudFront distribution  kanjisurasura.com   (PriceClass_200: includes Japan + Europe edges)
@@ -76,7 +76,7 @@ The plan starts with the part the developer most wants to learn. **Week 1** move
 
 ### Tech stack
 
-- **Frontend:** existing Vite 8 + vanilla JS. New modules: `src/auth.js` (GIS button, `/api/me`), `src/sync.js` (pull/push/merge), `src/merge.js` (pure functions, unit-tested with Vitest *or* with a tiny Python port; *assumption:* Vitest is acceptable as "running JS tests", not learning Node). `vite.config.js` builds with a relative `base` (`./`), and the AWS deploy passes `--base=/`.
+- **Frontend:** existing Vite 8 SPA, no UI framework. **The whole frontend is TypeScript** (`strict`): the existing `main.js` and `data.js` are converted to `main.ts` and `data.ts` (MIS-43) before sign-in and sync are built. New modules: `src/auth.ts` (GIS button, `/api/me`), `src/sync.ts` (pull/push/merge), `src/merge.ts` (pure functions, unit-tested with Vitest *or* with a tiny Python port; *assumption:* Vitest is acceptable as "running JS tests", not learning Node). Vite strips types without checking them, so a `typecheck` script (`tsc --noEmit`) runs in CI. `vite.config.js` builds with a relative `base` (`./`), and the AWS deploy passes `--base=/`.
 - **Backend (Python):** Python 3.12, **FastAPI**, **uvicorn**, **psycopg 3** + `psycopg_pool` (raw SQL; the schema is tiny and writing SQL is the Postgres learning goal), **Alembic** (migrations as `op.execute("""SQL""")`, SQLAlchemy only as Alembic's engine), **pydantic v2** (request validation, 64 KB snapshot cap), **google-auth** (`google.oauth2.id_token.verify_oauth2_token`), **uv** for dependency/venv management, **pytest** + `httpx` test client against a real Postgres (GitHub Actions `services: postgres:17`).
 - **Edge/proxy:** Caddy 2 from the official apt repo. ~15-line `Caddyfile`: `reverse_proxy 127.0.0.1:8000`, header-matcher on `X-Origin-Verify`, security headers, access log rotated at 14 days.
 - **Database:** PostgreSQL 17 from the PGDG apt repo. `shared_buffers=128MB`, `work_mem=4MB`, `max_connections=20`, `listen_addresses='localhost'`, `scram-sha-256`. App role `kanjisurasura_app` (DML only), migration role `kanjisurasura_owner`.
@@ -175,7 +175,7 @@ All non-GET requests require `X-Requested-With: kanjisurasura` and an `Origin` m
 3. **Server has data and local has data that differs:** a one-time dialog offers *Merge (recommended) / Use account progress / Use this device's progress*. Merge uses the same `merge()` as conflict handling.
 4. After success, write the cache to `kanjisurasura:v2:<userId>`, and copy the original to `kanjisurasura:v1:backup:<date>` (removed after 30 days) so a bad migration is reversible. Then mark `kanjisurasura:v1` as migrated so it isn't offered again.
 5. Sign-out clears `kanjisurasura:v2:*` and the user returns to a fresh guest state. That matters on shared devices.
-6. Schema upgrade v1 → v2 is a pure function `upgrade(data)` on both sides (JS client, and Python in Alembic data migration if ever needed). For kana the shape doesn't change: kana code points just appear in `mastered`/`wrong` (カ U+30AB ≠ 力 U+529B, ロ ≠ 口, ニ ≠ 二, so there are no collisions).
+6. Schema upgrade v1 → v2 is a pure function `upgrade(data)` on both sides (TypeScript client, and Python in Alembic data migration if ever needed). For kana the shape doesn't change: kana code points just appear in `mastered`/`wrong` (カ U+30AB ≠ 力 U+529B, ロ ≠ 口, ニ ≠ 二, so there are no collisions).
 
 ### Kana stage: data approach
 
@@ -187,7 +187,7 @@ All non-GET requests require `X-Requested-With: kanjisurasura` and an `Origin` m
 - **Pass:** commit the 92 JSONs under `kanji-app/vendor/kana/` and extend `copy-strokes.mjs` by about 10 lines to also copy that folder. The build fails if any character in an unlocked level has no stroke file.
 - **Fail (format or licence):** use **KanjiVG** (CC BY-SA 3.0, `kanji/03042.svg`…). These are centreline paths in a 109×109 box. The Python script (`svgpathtools`) scales ×9.4, flips y, samples medians, and stores the path as a *stroke* outline. This needs a ~20-line renderer branch to draw `stroke` instead of `fill`. Cost: **+6–8 h**. Derived files are CC BY-SA and credited.
 
-**Content (`data.js`):**
+**Content (`data.ts`):**
 - Two new `LEVELS` entries at the front: `{id:'hira', jp:'ひらがな', en:'Hiragana', kanji:[…46]}` and `{id:'kata', jp:'カタカナ', en:'Katakana', kanji:[…46]}`. New users default to `hira`.
 - `INFO` entries with romaji instead of on/kun.
 - `SIMILAR` look-alike groups for multiple choice (あお, ぬめ, われね, はほ, さち, るろ, いり, シツ, ソン, クタ, ユコ, ウワラ, ヌス, マム).
@@ -205,9 +205,9 @@ Assumes **~12 h/week**, with Claude Code pairing. Hours include learning time fo
 |---|---|---|---|---|
 | **1. AWS foundations + static hosting** | Week 1 | 10 | AWS account hardening (root MFA, IAM Identity Center user, Budgets at $15/$25/$40, **upgrade to the Paid plan** so the Free-plan 6-month closure can never apply). Domain + Route 53 zone, ACM cert in **us-east-1**, S3 bucket + OAC, CloudFront PriceClass_200. GitHub Actions OIDC deploy of the **existing kanji app** | Current app live at `https://kanjisurasura.com`. GitHub Pages switched to a redirect |
 | **2. The box** | Weeks 2–3 | 22 | Launch t4g.micro Ubuntu 24.04 arm64 in the console. IAM instance profile (SSM core, CloudWatch agent, S3 put to backup prefix), IMDSv2 only, SG 80/443 only, no SSH key. `bootstrap.sh`: swap 2 GB, PGDG Postgres 17, Caddy, uv, Python 3.12, systemd units, `unattended-upgrades`. Elastic IP, `api-origin` A record, Caddy cert, CloudFront `/api/*` behaviour + origin header. FastAPI hello + `/api/health` via CloudFront. Alembic `0001_initial`. `deploy.sh` with release folders | `curl https://kanjisurasura.com/api/health` → `{"db":"ok"}` from Tokyo and from a European VPN exit |
-| **3. Accounts + sync** | Weeks 4–5 | 24 | GIS client setup, `/api/auth/*`, sessions, `/api/progress` GET/PUT with versioning, pytest suite (~25 tests incl. conflict cases). Client `auth.js`, `sync.js`, `merge.js`, migration dialog, sign-out. GitHub Actions API deploy via SSM Run Command | **Beta:** developer signs in on phone + laptop and sees identical progress. Two friends (one Tokyo, one Europe) invited |
+| **3. Accounts + sync** | Weeks 4–5 | 24 | GIS client setup, `/api/auth/*`, sessions, `/api/progress` GET/PUT with versioning, pytest suite (~25 tests incl. conflict cases). TypeScript setup and conversion of `main.js` and `data.js` first (MIS-43, not included in these hours). Client `auth.ts`, `sync.ts`, `merge.ts`, migration dialog, sign-out. GitHub Actions API deploy via SSM Run Command | **Beta:** developer signs in on phone + laptop and sees identical progress. Two friends (one Tokyo, one Europe) invited |
 | **4. Ops + GDPR** | Weeks 6–7 | 14 | Backup timers + **restore drill** onto a scratch instance. B2 off-site copy (can slip to after v1 if time is tight, since the Phase 1 Paid-plan upgrade removes the account-closure risk it mainly guards against). CloudWatch alarms + auto-recover. Route 53 health check. DLM snapshots. Privacy notice (EN/JP), `/api/me/export`, `DELETE /api/me` + UI. Security checklist pass (SG, headers, cookie flags, `pg_hba`) | **Accounts launch:** open to all friends (<50) with sync, kanji only |
-| **5. Kana stage** | Weeks 7–8 | 16 (+6–8 if KanjiVG) | 2-hour animCJK spike first (see "Kana stage: data approach"). `extract_kana.py`, `data.js` kana levels/INFO/SIMILAR/92 words (~8 h, the biggest chunk), level chips + romaji in EN mode, Credits page. Kana progress syncs with no backend change, because it is just more characters in the same snapshot. Phone tests on iOS Safari + Android Chrome | **v1 (end of week 8):** every success criterion in the brief met |
+| **5. Kana stage** | Weeks 7–8 | 16 (+6–8 if KanjiVG) | 2-hour animCJK spike first (see "Kana stage: data approach"). `extract_kana.py`, `data.ts` kana levels/INFO/SIMILAR/92 words (~8 h, the biggest chunk), level chips + romaji in EN mode, Credits page. Kana progress syncs with no backend change, because it is just more characters in the same snapshot. Phone tests on iOS Safari + Android Chrome | **v1 (end of week 8):** every success criterion in the brief met |
 | **6. Buffer / polish** | Week 9 | 8–10 | Bugs from beta, in-app-browser warning (LINE/Instagram), docs (`RUNBOOK.md`: restore, resize, rotate secrets) | Done |
 | **Later (optional learning)** | Months 3–4 | 15–30 | Import resources into **Terraform** or **CDK in Python** (`aws-cdk-lib`), Postgres stats views / `pg_stat_statements`, 1-yr Compute Savings Plan or reserved instance, IPv6-only origin to drop the public IPv4 charge (*verify CloudFront IPv6-origin and SSM IPv6 endpoint support first*), unlock 9級, optional eu-central-1 move if usage shifts | none required |
 
@@ -222,7 +222,8 @@ Solo developer + Claude Code.
 | Skill | Status | Where it's learned in this plan |
 |---|---|---|
 | Python, FastAPI-style web APIs, pytest | **existing** | Phase 3. This is the comfortable part |
-| Vanilla JS in the existing SPA | existing (the app was built with Claude Code) | Phases 3, 5 |
+| Framework-free browser code in the existing SPA | existing (the app was built with Claude Code) | Phases 3, 5 |
+| TypeScript (converting the existing SPA, types for the progress snapshot, API responses and merge rules) | new, frontend only | Phase 3 |
 | Node.js | **not needed** beyond `npm ci && npm run build` and the existing `copy-strokes.mjs` (+10 lines) | n/a |
 | Linux admin (systemd, apt, swap, journald, ufw-free SG thinking) | new | Phase 2, ~6 h learning |
 | EC2 (AMI, instance profile, SG, EIP, IMDSv2, status checks, resize) | **new, learning goal** | Phase 2 |
@@ -365,4 +366,4 @@ Region **ap-northeast-1** unless stated. Prices are **assumptions to verify** wi
 - **Fine-grained sync:** no event log, CRDTs or per-field timestamps. Whole-snapshot merges can lose a few XP in rare offline races.
 - **Offline-first PWA polish:** no service worker or install prompt in this plan. The app already works offline-ish from localStorage once loaded.
 - **Low latency for everyone:** Europe users pay ~250 ms on API calls, hidden by background sync. Multi-region is not considered.
-- **Node/TypeScript ecosystem on the server:** Amplify Gen 2, Fastify and the AWS JS SDK on the backend are skipped in favour of the developer's Python strength.
+- **Node/TypeScript on the server** (the frontend does use TypeScript)**:** Amplify Gen 2, Fastify and the AWS JS SDK on the backend are skipped in favour of the developer's Python strength.
