@@ -14,7 +14,7 @@
 
 ## Names
 
-Decided 2026-12-23 (MIS-40), when the product was renamed from kanji-by-hand to kanjisurasura.
+Decided 2026-12-23 and 2026-12-24 (MIS-40), when the product was renamed from kanji-by-hand to kanjisurasura.
 
 | What | Old name | Final name |
 |---|---|---|
@@ -45,7 +45,7 @@ The plan starts with the part the developer most wants to learn. **Week 1** move
    ▼
  CloudFront distribution  kanjisurasura.com   (PriceClass_200: includes Japan + Europe edges)
    ├── default  /*      → S3 bucket kanjisurasura-site (private, Origin Access Control) [cached]
-   └── /api/*           → origin api-origin.kanjisurasura.com:443                   [CachingDisabled,
+   └── /api/*           → origin api-origin.kanjisurasura.com:443                       [CachingDisabled,
                            + custom header X-Origin-Verify: <secret>                     AllViewerExceptHostHeader]
                                    ▼
  EC2 t4g.micro (arm64, Ubuntu 24.04 LTS), ap-northeast-1, 1 AZ, Elastic IP, 20 GB gp3
