@@ -24,7 +24,12 @@ run "site_is_private_and_served_over_https" {
   }
 
   assert {
-    condition     = jsondecode(aws_s3_bucket_policy.site.policy).Statement[0].Condition.StringEquals["AWS:SourceArn"] == aws_cloudfront_distribution.site.arn
+    condition = alltrue([
+      length(jsondecode(aws_s3_bucket_policy.site.policy).Statement) == 1,
+      jsonencode(jsondecode(aws_s3_bucket_policy.site.policy).Statement[0].Principal) == jsonencode({ Service = "cloudfront.amazonaws.com" }),
+      jsonencode(jsondecode(aws_s3_bucket_policy.site.policy).Statement[0].Action) == jsonencode("s3:GetObject"),
+      jsondecode(aws_s3_bucket_policy.site.policy).Statement[0].Condition.StringEquals["AWS:SourceArn"] == aws_cloudfront_distribution.site.arn,
+    ])
     error_message = "Only this CloudFront distribution may read the site bucket."
   }
 

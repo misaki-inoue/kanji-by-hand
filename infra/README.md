@@ -57,13 +57,12 @@ Then install Terraform:
 mkdir -p /tmp/bin && cd /tmp/bin
 curl -fsSO https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip
 curl -fsSO https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_SHA256SUMS
-sha256sum --ignore-missing -c terraform_1.17.3_SHA256SUMS
-unzip -o terraform_1.17.3_linux_amd64.zip terraform
+sha256sum --ignore-missing -c terraform_1.17.3_SHA256SUMS && unzip -o terraform_1.17.3_linux_amd64.zip terraform
 export PATH=/tmp/bin:$PATH
 export TF_DATA_DIR=/tmp/terraform-data
 ```
 
-The `sha256sum` line must print `OK`. `TF_DATA_DIR` keeps the large provider download out of your home directory.
+The `sha256sum` line must print `OK`. If it does not, nothing is installed. Stop and download again. `TF_DATA_DIR` keeps the large provider download out of your home directory.
 
 Get the code. The first time only, clone it:
 
@@ -75,10 +74,13 @@ Every time, update it:
 
 ```bash
 cd ~/kanjisurasura
+git switch main
 git pull
 ```
 
-If the code is not merged yet, switch to the PR branch now: run `git switch` with the branch name shown on the pull request.
+CloudShell keeps your clone between sessions, so it may still be on an old, merged branch, and you would plan old code.
+
+One exception: if the code you want to apply is not merged yet, run `git switch` with the branch name shown on the pull request. Then run `git pull`.
 
 Then go to this folder:
 
@@ -110,7 +112,9 @@ terraform apply /tmp/site.tfplan
 
 The CloudFront step can take several minutes. Press a key now and then, because CloudShell closes after 20-30 minutes without input.
 
-## Upload a test page
+## First apply only: upload a test page
+
+Skip this once CI deploys the site, because it overwrites the live home page.
 
 ```bash
 echo '<!doctype html><title>kanjisurasura</title><h1>It works</h1>' > /tmp/index.html
@@ -134,7 +138,7 @@ Expect `200`. Without `--cache-control no-cache`, CloudFront may keep the page f
 | `BucketAlreadyExists` | Another AWS account owns that bucket name. Names are global. Stop and pick a new name with whoever owns the plan. |
 | No matching ACM certificate | Check that the certificate is `Issued` in us-east-1. The lookup may skip some key types, such as ECDSA. |
 | `403` on the site | No `index.html` is uploaded yet, or the object name is wrong. |
-| "Error acquiring the state lock" after a closed session | Make sure no other run is active. Then run `terraform force-unlock <ID>` with the ID from the error. |
+| "Error acquiring the state lock" after a closed session | Make sure no other run is active. Then run `terraform force-unlock <ID>` with the ID from the error. Then run `terraform plan`. A closed session can leave a resource that exists in AWS but not in the state, most likely the CloudFront distribution. If the plan wants to create something you can already see in the console, do not apply. Import it first, for example `terraform import aws_cloudfront_distribution.site <distribution ID>`, then plan again. |
 
 Never edit these resources in the console. The next apply would undo your edit.
 
